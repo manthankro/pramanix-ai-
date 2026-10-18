@@ -1,5 +1,3 @@
-import { RepoData } from "../types";
-
 export function getStoredGroqApiKey(): string {
   try {
     return localStorage.getItem("pramanix_groq_api_key") || "";

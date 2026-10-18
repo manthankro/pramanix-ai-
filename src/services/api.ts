@@ -1,5 +1,3 @@
-import { RepoData } from "../types";
-
 export function getStoredGroqApiKey(): string {
   try {
     return localStorage.getItem("pramanix_groq_api_key") || "";
@@ -12,7 +10,7 @@ export function setStoredGroqApiKey(key: string): void {
   try {
     localStorage.setItem("pramanix_groq_api_key", key.trim());
   } catch (e) {
-    console.error(e);
+    console.error("Unable to save Groq API key in this browser.", e);
   }
 }
 
@@ -28,7 +26,7 @@ export function setStoredGroqModel(model: string): void {
   try {
     localStorage.setItem("pramanix_groq_model", model);
   } catch (e) {
-    console.error(e);
+    console.error("Unable to save Groq model in this browser.", e);
   }
 }
 
@@ -38,59 +36,58 @@ export async function sendGroqChat(
   model = getStoredGroqModel()
 ): Promise<string> {
   const apiKey = getStoredGroqApiKey();
-  if (apiKey) {
-    // Direct client Groq API call
-    const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Authorization": `Bearer ${apiKey}`,
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
+
+  // When a user supplies their own key, use it directly; otherwise use the server proxy.
+  const endpoint = apiKey
+    ? "https://api.groq.com/openai/v1/chat/completions"
+    : (import.meta.env.DEV ? "/api/groq/chat" : "/.netlify/functions/groq-chat");
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+
+  const payload = apiKey
+    ? {
         model,
         messages: [
           ...(systemPrompt ? [{ role: "system", content: systemPrompt }] : []),
-          { role: "user", content: userPrompt }
+          { role: "user", content: userPrompt },
         ],
         temperature: 0.7,
-        max_tokens: 1500
-      })
+        max_tokens: 1500,
+      }
+    : { systemPrompt, userPrompt, model };
+
+  let res: Response;
+  try {
+    res = await fetch(endpoint, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload),
     });
-
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error?.message || `Groq HTTP error ${res.status}`);
-    }
-
-    const data = await res.json();
-    return data.choices?.[0]?.message?.content || "";
+  } catch {
+    throw new Error(
+      "Could not reach the AI service. Check your internet connection and confirm the Pramanix API is deployed."
+    );
   }
 
-  // Fallback to local server proxy if available
-  const res = await fetch("/api/groq/chat", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ systemPrompt, userPrompt, model })
-  }).catch(() => null);
+  const data = await res.json().catch(() => ({})) as {
+    error?: string | { message?: string };
+    choices?: Array<{ message?: { content?: string } }>;
+    reply?: string;
+  };
 
-  if (res && res.ok) {
-    const data = await res.json();
-    return data.reply || "";
+  if (!res.ok) {
+    const apiError =
+      typeof data.error === "string"
+        ? data.error
+        : data.error?.message;
+    throw new Error(apiError || `AI request failed (HTTP ${res.status}). Check your Groq configuration.`);
   }
 
-  // Offline mentor fallback
-  return generateOfflineMentorReply(userPrompt);
-}
-
-function generateOfflineMentorReply(query: string): string {
-  const q = query.toLowerCase();
-  if (q.includes("viva") || q.includes("defense")) {
-    return "### 🎓 Viva Defense Advice\nExternal university examiners evaluate: 1. Core Problem Statement, 2. Architectural Trade-offs, 3. Big-O Complexity, and 4. Failure mitigation.\n\n*Configure your Groq API key in the top bar for live LPU reasoning (~180ms).*";
+  const reply = apiKey ? data.choices?.[0]?.message?.content : data.reply;
+  if (typeof reply !== "string" || !reply.trim()) {
+    throw new Error("The AI service returned an empty response. Please try again.");
   }
-  if (q.includes("complexity") || q.includes("big o")) {
-    return "### ⏱️ Complexity Derivation\n- Hash Map Lookup: O(1) average, O(N) worst-case collision\n- Topological Sort: O(V + E)\n- QuickSort Partitioning: O(N log N) average, O(N²) worst-case";
-  }
-  return "### 🚀 Pramanix Engineering Mentor\nFocus on clean architecture, defensive argument validation, and explicit test coverage. Configure your Groq API key in the header to unlock real-time Groq LPU inference.";
+  return reply;
 }
 
 export function getDownloadZipUrl(repo = "manthankro/pramanix-ai-", branch = "main"): string {

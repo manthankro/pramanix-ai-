@@ -125,7 +125,7 @@ fun PramanixHeader(
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("ZIP", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text("Source ZIP", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             }
         },
         colors = TopAppBarDefaults.topAppBarColors(

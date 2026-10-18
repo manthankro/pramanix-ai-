@@ -10,8 +10,8 @@ android {
 
     defaultConfig {
         applicationId = "com.aistudio.pramanix.workspace"
-        minSdk = 26
-        targetSdk = 36
+        minSdk = 24
+        targetSdk = 35
         versionCode = 1
         versionName = "1.0.0"
 

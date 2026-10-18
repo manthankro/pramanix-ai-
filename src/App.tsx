@@ -399,7 +399,7 @@ export default function App() {
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700"
             >
               <span>📦</span>
-              <span>Download ZIP</span>
+              <span>Source ZIP</span>
             </a>
           </div>
         </header>

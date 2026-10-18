@@ -40,7 +40,7 @@ export async function sendGroqChat(
   // When a user supplies their own key, use it directly; otherwise use the server proxy.
   const endpoint = apiKey
     ? "https://api.groq.com/openai/v1/chat/completions"
-    : "/api/groq/chat";
+    : (import.meta.env.DEV ? "/api/groq/chat" : "/.netlify/functions/groq-chat");
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
 

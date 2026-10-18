@@ -2,6 +2,8 @@ package com.aistudio.pramanix.ui.viewmodel
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.aistudio.pramanix.data.model.*
 import com.aistudio.pramanix.data.repository.PramanixRepository
@@ -14,10 +16,20 @@ import java.util.UUID
 
 class PramanixViewModel(
     application: Application,
-    private val repository: PramanixRepository
+    private val repository: PramanixRepository = PramanixRepository()
 ) : AndroidViewModel(application) {
 
     constructor(application: Application) : this(application, PramanixRepository())
+
+    companion object {
+        fun provideFactory(application: Application): ViewModelProvider.Factory =
+            object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                    return PramanixViewModel(application, PramanixRepository()) as T
+                }
+            }
+    }
 
     val groqService = GroqApiService(application)
 

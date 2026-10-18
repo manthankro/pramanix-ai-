@@ -1,7 +1,10 @@
 package com.aistudio.pramanix.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -31,106 +34,122 @@ fun PramanixHeader(
 ) {
     TopAppBar(
         title = {
-            Column {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+            // Center Session Mode Pill
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    color = SurfaceContainerLow,
+                    shape = RoundedCornerShape(9999.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, HairlineBorder),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(9999.dp))
+                        .clickable { onOpenNav() }
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(24.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(PrimaryIndigo),
-                        contentAlignment = Alignment.Center
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(PrimaryCyan)
+                        )
                         Text(
-                            text = "P",
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            fontSize = 14.sp
+                            text = when (currentModule) {
+                                ModuleId.CHAT -> "Chat Session"
+                                ModuleId.VIVA -> "Viva Defense"
+                                ModuleId.CODING -> "Code Audit"
+                                ModuleId.WORKSPACE -> "Project Planner"
+                                ModuleId.GITHUB -> "Repo Intelligence"
+                                ModuleId.BUILDER -> "Project Builder"
+                                ModuleId.TUTOR -> "Engineering Tutor"
+                                ModuleId.NOTES -> "Notes Assistant"
+                                ModuleId.RESEARCH -> "Research Assistant"
+                                ModuleId.CAREER -> "Career Prep"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            color = TextOnSurface,
+                            fontSize = 12.sp
+                        )
+                        Icon(
+                            imageVector = Icons.Default.ExpandMore,
+                            contentDescription = "Switch module",
+                            tint = TextOnSurfaceVariant,
+                            modifier = Modifier.size(15.dp)
                         )
                     }
-                    Text(
-                        text = currentModule.displayName,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = TextPrimary
-                    )
-                }
-                if (!activeProjectName.isNullOrBlank()) {
-                    Text(
-                        text = "Project: $activeProjectName",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = AccentCyan,
-                        fontSize = 11.sp
-                    )
                 }
             }
         },
         navigationIcon = {
             IconButton(
                 onClick = onOpenNav,
-                modifier = Modifier.testTag("nav_menu_button")
+                modifier = Modifier
+                    .size(44.dp)
+                    .testTag("nav_menu_button")
             ) {
                 Icon(
                     imageVector = Icons.Default.Menu,
                     contentDescription = "Open Navigation Menu",
-                    tint = TextPrimary
+                    tint = TextOnSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
                 )
             }
         },
         actions = {
-            // Groq LPU Status / Settings Pill
+            // Groq LPU Pill
             FilledTonalButton(
                 onClick = onOpenGroqSettings,
                 colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = if (isGroqActive) AccentEmerald.copy(alpha = 0.2f) else AccentAmber.copy(alpha = 0.2f),
-                    contentColor = if (isGroqActive) AccentEmerald else AccentAmber
+                    containerColor = if (isGroqActive) PrimaryCyanContainer.copy(alpha = 0.2f) else TertiaryAmber.copy(alpha = 0.2f),
+                    contentColor = if (isGroqActive) PrimaryCyan else TertiaryAmber
                 ),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                shape = RoundedCornerShape(8.dp),
+                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp),
+                shape = RoundedCornerShape(9999.dp),
                 modifier = Modifier
-                    .padding(end = 6.dp)
+                    .padding(end = 4.dp)
                     .testTag("groq_header_button")
             ) {
                 Icon(
                     imageVector = Icons.Default.Bolt,
-                    contentDescription = "Groq LPU Settings",
-                    modifier = Modifier.size(15.dp)
+                    contentDescription = "Groq LPU",
+                    modifier = Modifier.size(14.dp)
                 )
-                Spacer(modifier = Modifier.width(4.dp))
+                Spacer(modifier = Modifier.width(3.dp))
                 Text(
                     text = if (isGroqActive) "Groq Active" else "Groq LPU",
-                    fontSize = 11.sp,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
 
-            // 1-Click ZIP Download button
-            FilledTonalButton(
-                onClick = onDownloadZip,
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = SurfaceDarkSubtle,
-                    contentColor = AccentEmerald
-                ),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                shape = RoundedCornerShape(8.dp),
+            // User Profile Avatar with ring
+            Box(
                 modifier = Modifier
-                    .padding(end = 8.dp)
-                    .testTag("download_zip_button")
+                    .padding(end = 10.dp)
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(SurfaceContainerHigh)
+                    .border(1.dp, OutlineVariant.copy(alpha = 0.5f), CircleShape)
+                    .clickable { onOpenNav() },
+                contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Default.Download,
-                    contentDescription = "Download Project ZIP",
-                    modifier = Modifier.size(16.dp)
+                Text(
+                    text = "M",
+                    fontWeight = FontWeight.Bold,
+                    color = PrimaryCyan,
+                    fontSize = 13.sp
                 )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Source ZIP", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             }
         },
         colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = SurfaceDark,
-            titleContentColor = TextPrimary
+            containerColor = SurfaceFloor.copy(alpha = 0.95f),
+            titleContentColor = TextOnSurface
         ),
         modifier = modifier
     )

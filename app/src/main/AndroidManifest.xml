@@ -12,7 +12,7 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Pramanix">
         <activity
-            android:name=".MainActivity"
+            android:name="com.aistudio.pramanix.MainActivity"
             android:exported="true"
             android:theme="@style/Theme.Pramanix"
             android:windowSoftInputMode="adjustResize">

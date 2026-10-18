@@ -1,36 +1,40 @@
 package com.aistudio.pramanix.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 
-private val DarkColorScheme = darkColorScheme(
-    primary = PrimaryIndigo,
-    onPrimary = TextPrimary,
-    primaryContainer = PrimaryIndigoVariant,
-    onPrimaryContainer = TextPrimary,
-    secondary = AccentCyan,
-    onSecondary = BackgroundDark,
-    secondaryContainer = SurfaceDarkElevated,
-    onSecondaryContainer = AccentCyan,
-    tertiary = AccentEmerald,
-    background = BackgroundDark,
-    onBackground = TextPrimary,
-    surface = SurfaceDark,
-    onSurface = TextPrimary,
-    surfaceVariant = SurfaceDarkSubtle,
-    onSurfaceVariant = TextSecondary,
-    outline = BorderDark
+private val CalmIntelligentColorScheme = darkColorScheme(
+    primary = PrimaryCyan,
+    onPrimary = PrimaryCyanDark,
+    primaryContainer = PrimaryCyanContainer,
+    onPrimaryContainer = PrimaryCyanDark,
+    secondary = SecondaryLavender,
+    onSecondary = SecondaryLavenderDark,
+    secondaryContainer = SecondaryContainer,
+    onSecondaryContainer = SecondaryLavender,
+    tertiary = TertiaryAmber,
+    onTertiary = TertiaryAmberDark,
+    tertiaryContainer = TertiaryContainer,
+    background = SurfaceFloor,
+    onBackground = TextOnSurface,
+    surface = SurfaceContainerLow,
+    onSurface = TextOnSurface,
+    surfaceVariant = SurfaceContainer,
+    onSurfaceVariant = TextOnSurfaceVariant,
+    outline = OutlineMuted,
+    outlineVariant = OutlineVariant,
+    error = ErrorRed,
+    errorContainer = ErrorContainer
 )
 
 @Composable
 fun PramanixTheme(
-    darkTheme: Boolean = true, // Default to sleek engineering dark mode
+    darkTheme: Boolean = true,
     content: @Composable () -> Unit
 ) {
     MaterialTheme(
-        colorScheme = DarkColorScheme,
+        colorScheme = CalmIntelligentColorScheme,
         typography = Typography,
         content = content
     )

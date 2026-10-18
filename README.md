@@ -1,4 +1,4 @@
-<div align="center">
+<div align="center">\n  <img src="assets/pramanix-logo.jpg" alt="Pramanix logo" width="220" />
   <br />
   <h1>P R A M A N I X</h1>
   <h3>Autonomous AI Engineering Mentor, Capstone Project Architect & Oral Viva Defense Studio</h3>
@@ -12,7 +12,7 @@
     <img src="https://img.shields.io/badge/License-MIT-blue?style=for-the-badge" alt="License" />
   </p>
 
-  <p>Created by <b>Manthan</b> (<a href="https://github.com/manthankro">@manthankro</a>) • Designed for Computer Science & Engineering University Capstones</p>
+  <p>Created by <b>Manthan</b> (<a href="https://github.com/manthankro">@manthankro</a>) • Designed for Computer Science & Engineering University Capstones</p>\n  <p><b>Related repository:</b> <a href="https://github.com/manthankro/pramanix-ai">pramanix-ai — companion repository</a></p>
 </div>
 
 ---

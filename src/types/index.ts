@@ -30,10 +30,6 @@ export interface RepoData {
   archiveUrl: string;
   readme: string;
   files: RepoFile[];
-  owner?: {
-    login: string;
-    avatarUrl: string;
-  };
 }
 
 export interface ChatMessage {

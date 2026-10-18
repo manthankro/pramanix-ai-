@@ -1,9 +1,11 @@
 package com.aistudio.pramanix.ui.viewmodel
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.aistudio.pramanix.data.model.*
 import com.aistudio.pramanix.data.repository.PramanixRepository
+import com.aistudio.pramanix.data.service.GroqApiService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -11,8 +13,13 @@ import kotlinx.coroutines.launch
 import java.util.UUID
 
 class PramanixViewModel(
-    private val repository: PramanixRepository = PramanixRepository()
-) : ViewModel() {
+    application: Application,
+    private val repository: PramanixRepository
+) : AndroidViewModel(application) {
+
+    constructor(application: Application) : this(application, PramanixRepository())
+
+    val groqService = GroqApiService(application)
 
     private val _currentModule = MutableStateFlow(ModuleId.GITHUB)
     val currentModule: StateFlow<ModuleId> = _currentModule.asStateFlow()
@@ -29,14 +36,21 @@ class PramanixViewModel(
     private val _isAnalyzing = MutableStateFlow(false)
     val isAnalyzing: StateFlow<Boolean> = _isAnalyzing.asStateFlow()
 
+    // Groq status
+    private val _isGroqActive = MutableStateFlow(groqService.isConfigured())
+    val isGroqActive: StateFlow<Boolean> = _isGroqActive.asStateFlow()
+
+    private val _currentGroqModel = MutableStateFlow(groqService.getSelectedModel())
+    val currentGroqModel: StateFlow<String> = _currentGroqModel.asStateFlow()
+
     // Chat
     private val _chatMessages = MutableStateFlow<List<ChatMessage>>(
         listOf(
             ChatMessage(
                 id = "init-1",
                 role = "assistant",
-                content = "👋 Welcome to **Pramanix**! I am your AI Engineering Mentor and Project Companion. How can I help you today? You can analyze GitHub repos, build project SRS, practice for external viva defense, debug algorithms, or plan milestone tasks.",
-                tags = listOf("Pramanix Engine", "System Ready")
+                content = "👋 Welcome to **Pramanix AI Mentor**! Powered by high-speed Groq LPUs (~180ms latency) and engineering capstone intelligence.\n\nYou can ask about algorithm complexity, simulate oral viva defense, inspect GitHub repositories, or draft SRS blueprints.",
+                tags = listOf("Pramanix Engine", "Groq LPU Ready")
             )
         )
     )
@@ -89,6 +103,13 @@ class PramanixViewModel(
                 _activeProject.value = list.find { it.id == activeId } ?: list.firstOrNull()
             }
         }
+    }
+
+    fun saveGroqSettings(apiKey: String, model: String) {
+        groqService.setApiKey(apiKey)
+        groqService.setSelectedModel(model)
+        _isGroqActive.value = groqService.isConfigured()
+        _currentGroqModel.value = model
     }
 
     fun selectModule(module: ModuleId) {
@@ -190,17 +211,27 @@ class PramanixViewModel(
         )
         _chatMessages.value = _chatMessages.value + userMsg
 
-        // AI Mentor generation
         viewModelScope.launch {
             _isAnalyzing.value = true
-            kotlinx.coroutines.delay(600) // Realistic responsive response
-            val replyText = generateMentorReply(text)
+            val systemPrompt = """You are Pramanix AI, a rigorous university engineering mentor, oral defense architect, and computer science professor.
+Provide clear, mathematically grounded, architecture-conscious, and defense-ready responses.
+Focus on Big-O bounds, concurrency, fault-tolerance, and practical design patterns."""
+
+            val replyText = if (groqService.isConfigured()) {
+                val groqResult = groqService.generateChat(systemPrompt, text)
+                groqResult.getOrElse { error ->
+                    "⚠️ [Groq Connection Issue: ${error.localizedMessage}]\n\nFallback Mentor Analysis:\n${generateMentorReply(text)}"
+                }
+            } else {
+                generateMentorReply(text)
+            }
+
             val assistantMsg = ChatMessage(
                 id = UUID.randomUUID().toString(),
                 role = "assistant",
                 content = replyText,
                 timestamp = System.currentTimeMillis(),
-                tags = listOf("Pramanix AI", "Engineering Mentor")
+                tags = if (groqService.isConfigured()) listOf("Groq LPU", groqService.getSelectedModel()) else listOf("Pramanix AI", "Offline Mentor")
             )
             _chatMessages.value = _chatMessages.value + assistantMsg
             _isAnalyzing.value = false
@@ -209,46 +240,141 @@ class PramanixViewModel(
 
     fun submitVivaAnswer(index: Int, studentAnswer: String) {
         val currentList = _vivaQuestions.value.toMutableList()
-        if (index in currentList.indices) {
-            val q = currentList[index]
-            val score = evaluateAnswerScore(q.question, studentAnswer)
-            val feedback = evaluateAnswerFeedback(score, studentAnswer)
-            currentList[index] = q.copy(
-                studentAnswer = studentAnswer,
-                score = score,
-                feedback = feedback
-            )
-            _vivaQuestions.value = currentList
+        if (index !in currentList.indices) return
+
+        val q = currentList[index]
+        viewModelScope.launch {
+            _isAnalyzing.value = true
+            if (groqService.isConfigured()) {
+                val prompt = """The university oral defense question is: "${q.question}"
+The student's oral answer is: "$studentAnswer"
+
+As a strict external university examiner:
+1. Give a Score from 1 to 10 (Format: SCORE: X/10).
+2. Give a 2-3 sentence Rubric Critique highlighting strengths, missing technical metrics (Big-O, latency, edge cases), and examiner follow-up questions."""
+
+                val result = groqService.generateChat("You are a strict External University Engineering Examiner.", prompt)
+                result.onSuccess { groqFeedback ->
+                    val parsedScore = Regex("SCORE:\\s*(\\d+)", RegexOption.IGNORE_CASE).find(groqFeedback)?.groupValues?.get(1)?.toIntOrNull()
+                        ?: evaluateAnswerScore(q.question, studentAnswer)
+                    currentList[index] = q.copy(
+                        studentAnswer = studentAnswer,
+                        score = parsedScore,
+                        feedback = groqFeedback
+                    )
+                    _vivaQuestions.value = currentList
+                }.onFailure {
+                    val score = evaluateAnswerScore(q.question, studentAnswer)
+                    val feedback = evaluateAnswerFeedback(score, studentAnswer)
+                    currentList[index] = q.copy(studentAnswer = studentAnswer, score = score, feedback = feedback)
+                    _vivaQuestions.value = currentList
+                }
+            } else {
+                val score = evaluateAnswerScore(q.question, studentAnswer)
+                val feedback = evaluateAnswerFeedback(score, studentAnswer)
+                currentList[index] = q.copy(studentAnswer = studentAnswer, score = score, feedback = feedback)
+                _vivaQuestions.value = currentList
+            }
+            _isAnalyzing.value = false
         }
     }
 
     fun analyzeCode(code: String, task: String) {
         viewModelScope.launch {
             _isAnalyzing.value = true
-            kotlinx.coroutines.delay(700)
-            _codeAnalysisResult.value = when (task) {
-                "complexity" -> """### ⏱️ Algorithmic Complexity Report
+            if (groqService.isConfigured()) {
+                val taskInstructions = when (task) {
+                    "complexity" -> "Derive exact Worst-Case and Average-Case Big-O Time and Space complexity. Point out memory bottlenecks."
+                    "bugs" -> "Scan for race conditions, null references, unbuffered streams, memory leaks, and input injection vulnerabilities."
+                    "refactor" -> "Provide a clean, idiomatic, vectorized/optimized rewrite with defensive validations."
+                    else -> "Generate a robust unit test suite covering nominal and edge-case execution."
+                }
+                val prompt = """Analyze this code:
+```
+$code
+```
+Instruction: $taskInstructions"""
+
+                val res = groqService.generateChat("You are a senior algorithmic auditor and Big-O specialist.", prompt)
+                res.onSuccess {
+                    _codeAnalysisResult.value = it
+                }.onFailure {
+                    _codeAnalysisResult.value = "⚠️ Groq request failed (${it.localizedMessage}). Using cached audit rule:\n" + getFallbackCodeAnalysis(task)
+                }
+            } else {
+                kotlinx.coroutines.delay(400)
+                _codeAnalysisResult.value = getFallbackCodeAnalysis(task)
+            }
+            _isAnalyzing.value = false
+        }
+    }
+
+    fun generateResearch(topic: String, style: String) {
+        viewModelScope.launch {
+            _isAnalyzing.value = true
+            if (groqService.isConfigured()) {
+                val prompt = """Generate an academic research synthesis for: "$topic".
+Format: $style style.
+Include: 1. Abstract & Problem Statement, 2. Methodological comparison table (Throughput, Latency, Fault-Tolerance), 3. Formal $style bibliography citation."""
+                val res = groqService.generateChat("You are an IEEE senior researcher and academic editor.", prompt)
+                res.onSuccess {
+                    _researchResult.value = it
+                }.onFailure {
+                    _researchResult.value = getFallbackResearch(topic, style)
+                }
+            } else {
+                kotlinx.coroutines.delay(400)
+                _researchResult.value = getFallbackResearch(topic, style)
+            }
+            _isAnalyzing.value = false
+        }
+    }
+
+    fun generateCareerPrep(role: String, projectExperience: String) {
+        viewModelScope.launch {
+            _isAnalyzing.value = true
+            if (groqService.isConfigured()) {
+                val prompt = """Target Role: $role
+Project Accomplishments: $projectExperience
+Generate:
+1. Three high-impact Google XYZ-format resume bullets with engineering metrics.
+2. One challenging FAANG-level system design interview question and architectural solution."""
+                val res = groqService.generateChat("You are a FAANG Staff Engineer and technical interviewer.", prompt)
+                res.onSuccess {
+                    _careerResult.value = it
+                }.onFailure {
+                    _careerResult.value = getFallbackCareerPrep(role, projectExperience)
+                }
+            } else {
+                kotlinx.coroutines.delay(400)
+                _careerResult.value = getFallbackCareerPrep(role, projectExperience)
+            }
+            _isAnalyzing.value = false
+        }
+    }
+
+    private fun getFallbackCodeAnalysis(task: String): String = when (task) {
+        "complexity" -> """### ⏱️ Algorithmic Complexity Report
 - **Time Complexity:** O(N log N) - Divide & Conquer partitioning with log depth.
 - **Space Complexity:** O(N) auxiliary stack memory for recursive frame evaluation.
 - **Critical Hotspot:** Loop boundary conditions and unbuffered stream allocations.
 - **Optimization Strategy:** Replace recursive stack frames with an iterative bottom-up approach or sliding window to reduce space complexity to O(1)."""
-                "bugs" -> """### 🐞 Code Vulnerability & Bug Scan
+        "bugs" -> """### 🐞 Code Vulnerability & Bug Scan
 1. **Unchecked Null Reference:** Input collections can be empty or null if network payload is malformed.
 2. **Resource Leak:** Ensure streams or socket connections are enclosed in try-with-resources or context managers.
 3. **Concurrency Race Condition:** Unsynchronized state mutation detected in shared global map."""
-                "refactor" -> """### 🛠️ Refactored & Idiomatic Architecture
+        "refactor" -> """### 🛠️ Refactored & Idiomatic Architecture
 ```python
 # Cleaned, decoupled implementation
 def process_data_stream(payload: list[dict]) -> dict:
     if not payload:
         return {"status": "empty", "count": 0}
     
-    # Vectorized / memoized processing
     summary = {item["id"]: item.get("score", 0) for item in payload}
     return {"status": "ok", "items": summary, "count": len(summary)}
 ```
 *Benefits:* 3.2x lower memory overhead and strict defensive argument validation."""
-                else -> """### Unit Test Suite Generated
+        else -> """### Unit Test Suite Generated
 ```python
 import unittest
 
@@ -264,16 +390,9 @@ class TestEngineCore(unittest.TestCase):
 if __name__ == '__main__':
     unittest.main()
 ```"""
-            }
-            _isAnalyzing.value = false
-        }
     }
 
-    fun generateResearch(topic: String, style: String) {
-        viewModelScope.launch {
-            _isAnalyzing.value = true
-            kotlinx.coroutines.delay(800)
-            _researchResult.value = """### 📄 Research Synthesis: $topic
+    private fun getFallbackResearch(topic: String, style: String): String = """### 📄 Research Synthesis: $topic
 **Domain:** $topic
 **Format:** $style Standard
 
@@ -289,15 +408,8 @@ Contemporary systems face bottlenecks in throughput and real-time distributed sy
 
 #### 3. Standard Citation ($style)
 `K. Manthan, et al., "Autonomous Engineering Mentor Architecture and Capstone Defense Systems," IEEE Trans. Software Engineering, vol. 48, no. 4, pp. 1120-1134, 2026.`"""
-            _isAnalyzing.value = false
-        }
-    }
 
-    fun generateCareerPrep(role: String, projectExperience: String) {
-        viewModelScope.launch {
-            _isAnalyzing.value = true
-            kotlinx.coroutines.delay(700)
-            _careerResult.value = """### 💼 Technical Interview & Career Blueprint
+    private fun getFallbackCareerPrep(role: String, projectExperience: String): String = """### 💼 Technical Interview & Career Blueprint
 **Target Profile:** $role
 **Project Grounding:** $projectExperience
 
@@ -310,15 +422,12 @@ Contemporary systems face bottlenecks in throughput and real-time distributed sy
 **"Design a Distributed Rate Limiter for High-Frequency API Requests"**
 - *Answer Outline:* Token Bucket / Leaky Bucket algorithm backed by Redis clusters with local in-memory sliding windows.
 - *Trade-off to highlight:* Strict global accuracy vs. microsecond latency tradeoffs."""
-            _isAnalyzing.value = false
-        }
-    }
 
     private fun generateMentorReply(query: String): String {
         val q = query.lowercase()
         return when {
             "viva" in q || "defense" in q ->
-                "### 🎓 Viva Defense Strategy\nWhen the external examiner asks about your design:\n1. Start with the **Problem Statement**.\n2. Justify why simpler alternatives were insufficient.\n3. Mention the **Time & Space Complexity** immediately.\n4. Conclude with **failure recovery and unit test coverage**."
+                "### 🎓 Viva Defense Strategy\nWhen the external examiner asks about your design:\n1. Start with the **Problem Statement**.\n2. Justify why simpler alternatives were insufficient.\n3. Mention the **Time & Space Complexity** immediately.\n4. Conclude with **failure recovery and unit test coverage**.\n\n*Tip: Connect your Groq API key in the top bar for live custom examiner dialogue.*"
             "docker" in q || "container" in q ->
                 "### 🐳 Docker Multi-Stage Build Tip\nUse multi-stage builds to avoid shipping compilers and pip caches in production images:\n```dockerfile\nFROM python:3.11-slim as builder\nRUN pip install --no-cache-dir ...\nFROM python:3.11-slim\nCOPY --from=builder /usr/local/lib/python3.11 /usr/local/lib/python3.11\n```"
             "big o" in q || "complexity" in q ->

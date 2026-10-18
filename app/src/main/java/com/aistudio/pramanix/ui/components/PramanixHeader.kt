@@ -22,7 +22,9 @@ import com.aistudio.pramanix.ui.theme.*
 @Composable
 fun PramanixHeader(
     currentModule: ModuleId,
-    activeProjectName: String?,
+    activeProjectName: String? = null,
+    isGroqActive: Boolean = false,
+    onOpenGroqSettings: () -> Unit = {},
     onOpenNav: () -> Unit,
     onDownloadZip: () -> Unit,
     modifier: Modifier = Modifier
@@ -78,6 +80,32 @@ fun PramanixHeader(
             }
         },
         actions = {
+            // Groq LPU Status / Settings Pill
+            FilledTonalButton(
+                onClick = onOpenGroqSettings,
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = if (isGroqActive) AccentEmerald.copy(alpha = 0.2f) else AccentAmber.copy(alpha = 0.2f),
+                    contentColor = if (isGroqActive) AccentEmerald else AccentAmber
+                ),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier
+                    .padding(end = 6.dp)
+                    .testTag("groq_header_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Bolt,
+                    contentDescription = "Groq LPU Settings",
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = if (isGroqActive) "Groq Active" else "Groq LPU",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
             // 1-Click ZIP Download button
             FilledTonalButton(
                 onClick = onDownloadZip,

@@ -1,5 +1,6 @@
 package com.aistudio.pramanix.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.*
@@ -22,6 +23,19 @@ fun MainScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     val currentModule by viewModel.currentModule.collectAsState()
+    val isGroqActive by viewModel.isGroqActive.collectAsState()
+    val currentGroqModel by viewModel.currentGroqModel.collectAsState()
+    var showGroqDialog by remember { mutableStateOf(false) }
+
+    if (drawerState.isOpen) {
+        BackHandler {
+            scope.launch { drawerState.close() }
+        }
+    } else if (currentModule != ModuleId.GITHUB) {
+        BackHandler {
+            viewModel.selectModule(ModuleId.GITHUB)
+        }
+    }
     val projects by viewModel.projects.collectAsState()
     val activeProject by viewModel.activeProject.collectAsState()
     val repoData by viewModel.repoData.collectAsState()
@@ -31,6 +45,22 @@ fun MainScreen(
     val codeAnalysisResult by viewModel.codeAnalysisResult.collectAsState()
     val researchResult by viewModel.researchResult.collectAsState()
     val careerResult by viewModel.careerResult.collectAsState()
+
+    if (showGroqDialog) {
+        com.aistudio.pramanix.ui.components.GroqSettingsDialog(
+            initialApiKey = viewModel.groqService.getApiKey(),
+            initialModel = currentGroqModel,
+            groqService = viewModel.groqService,
+            onSave = { key, model ->
+                viewModel.saveGroqSettings(key, model)
+                scope.launch {
+                    val statusText = if (key.isNotBlank()) "⚡ Groq LPUs active with model $model" else "Groq offline mode"
+                    snackbarHostState.showSnackbar(statusText)
+                }
+            },
+            onDismiss = { showGroqDialog = false }
+        )
+    }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -50,6 +80,8 @@ fun MainScreen(
                 PramanixHeader(
                     currentModule = currentModule,
                     activeProjectName = activeProject?.name,
+                    isGroqActive = isGroqActive,
+                    onOpenGroqSettings = { showGroqDialog = true },
                     onOpenNav = { scope.launch { drawerState.open() } },
                     onDownloadZip = {
                         scope.launch {

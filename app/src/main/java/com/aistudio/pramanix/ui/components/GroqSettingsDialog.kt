@@ -61,13 +61,13 @@ fun GroqSettingsDialog(
                 Spacer(modifier = Modifier.width(10.dp))
                 Column {
                     Text(
-                        text = "Groq AI LPU Configuration",
+                        text = "Connect your AI provider",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = TextPrimary
                     )
                     Text(
-                        text = "Ultra-low latency inference (~180ms) for Pramanix",
+                        text = "Choose a model and verify your connection",
                         style = MaterialTheme.typography.bodySmall,
                         color = AccentCyan
                     )
@@ -77,7 +77,7 @@ fun GroqSettingsDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "Enter your Groq API key to power live oral viva examinations, AST code auditing, and SRS generation with real-time reasoning.",
+                    text = "Connect Groq for agent runs, code reviews, and study sessions. Your key is encrypted using Android Keystore on this device.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary,
                     lineHeight = 18.sp
@@ -112,7 +112,7 @@ fun GroqSettingsDialog(
                 )
 
                 Text(
-                    text = "Select High-Speed Model",
+                    text = "Select model",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     color = TextPrimary
@@ -120,7 +120,7 @@ fun GroqSettingsDialog(
 
                 val models = listOf(
                     GroqApiService.DEFAULT_MODEL to "Llama 3.3 70B (Versatile & Deep)",
-                    GroqApiService.FAST_MODEL to "Llama 3.1 8B (Ultra Fast ~120ms)"
+                    GroqApiService.FAST_MODEL to "Llama 3.1 8B (Fast)"
                 )
 
                 models.forEach { (modelId, label) ->
@@ -177,7 +177,7 @@ fun GroqSettingsDialog(
                             val res = groqService.testConnection(apiKey)
                             isTesting = false
                             testStatus = res.fold(
-                                onSuccess = { latency -> "✅ Connected to Groq LPUs! Latency: ${latency}ms" },
+                                onSuccess = { latency -> "✅ Connected to Groq. Round-trip: ${latency}ms" },
                                 onFailure = { "❌ Connection failed: ${it.localizedMessage}" }
                             )
                         }

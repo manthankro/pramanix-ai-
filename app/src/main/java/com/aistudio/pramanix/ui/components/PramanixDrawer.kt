@@ -26,6 +26,7 @@ import com.aistudio.pramanix.ui.theme.*
 
 fun getModuleIcon(module: ModuleId): ImageVector {
     return when (module) {
+        ModuleId.AGENT -> Icons.Default.AutoAwesome
         ModuleId.CHAT -> Icons.Default.ChatBubbleOutline
         ModuleId.VIVA -> Icons.Default.RecordVoiceOver
         ModuleId.CODING -> Icons.Default.Terminal
@@ -163,6 +164,7 @@ fun PramanixDrawerContent(
             )
 
             val primaryModes = listOf(
+                ModuleId.AGENT,
                 ModuleId.CHAT,
                 ModuleId.VIVA,
                 ModuleId.CODING,
@@ -170,7 +172,9 @@ fun PramanixDrawerContent(
                 ModuleId.GITHUB,
                 ModuleId.BUILDER,
                 ModuleId.TUTOR,
-                ModuleId.RESEARCH
+                ModuleId.RESEARCH,
+                ModuleId.NOTES,
+                ModuleId.CAREER
             )
 
             LazyColumn(

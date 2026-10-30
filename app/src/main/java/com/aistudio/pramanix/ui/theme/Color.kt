@@ -4,35 +4,35 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
 // Calm Intelligent Dialogue - Design System Tokens
-val SurfaceFloor = Color(0xFF121316)
-val SurfaceContainerLowest = Color(0xFF0D0E11)
-val SurfaceContainerLow = Color(0xFF1B1B1F)
-val SurfaceContainer = Color(0xFF1F1F23)
-val SurfaceContainerHigh = Color(0xFF292A2D)
-val SurfaceContainerHighest = Color(0xFF343538)
+val SurfaceFloor = Color(0xFFF9FBF6)
+val SurfaceContainerLowest = Color(0xFFF0F4EB)
+val SurfaceContainerLow = Color(0xFFFFFFFF)
+val SurfaceContainer = Color(0xFFEDF2E5)
+val SurfaceContainerHigh = Color(0xFFE3EBD8)
+val SurfaceContainerHighest = Color(0xFFD8E3CA)
 
-val PrimaryCyan = Color(0xFF4CD7F6)
-val PrimaryCyanDark = Color(0xFF003640)
-val PrimaryCyanContainer = Color(0xFF06B6D4)
+val PrimaryCyan = Color(0xFF3C6B48)
+val PrimaryCyanDark = Color(0xFFFFFFFF)
+val PrimaryCyanContainer = Color(0xFFBDD3A9)
 
-val SecondaryLavender = Color(0xFFC0C1FF)
-val SecondaryLavenderDark = Color(0xFF1000A9)
-val SecondaryContainer = Color(0xFF3131C0)
+val SecondaryLavender = Color(0xFF7D8E61)
+val SecondaryLavenderDark = Color(0xFFFFFFFF)
+val SecondaryContainer = Color(0xFFE1E8D1)
 
-val TertiaryAmber = Color(0xFFFFB873)
-val TertiaryAmberDark = Color(0xFF4B2800)
-val TertiaryContainer = Color(0xFFE89337)
+val TertiaryAmber = Color(0xFF967343)
+val TertiaryAmberDark = Color(0xFFFFFFFF)
+val TertiaryContainer = Color(0xFFF0E5CB)
 
-val ErrorRed = Color(0xFFFFB4AB)
-val ErrorContainer = Color(0xFF93000A)
+val ErrorRed = Color(0xFFAC493E)
+val ErrorContainer = Color(0xFFF9DDD5)
 
-val OutlineMuted = Color(0xFF869397)
-val OutlineVariant = Color(0xFF3D494C)
-val HairlineBorder = Color(0x17FFFFFF)
+val OutlineMuted = Color(0xFF6E7F63)
+val OutlineVariant = Color(0xFFCFDAC2)
+val HairlineBorder = Color(0x223E6337)
 
-val TextOnSurface = Color(0xFFE3E2E6)
-val TextOnSurfaceVariant = Color(0xFFBCC9CD)
-val TextOutline = Color(0xFF869397)
+val TextOnSurface = Color(0xFF283B2A)
+val TextOnSurfaceVariant = Color(0xFF5D7152)
+val TextOutline = Color(0xFF6E7F63)
 
 // Backward compatible aliases
 val BackgroundDark = SurfaceFloor
@@ -43,7 +43,7 @@ val BorderDark = OutlineVariant
 
 val PrimaryIndigo = PrimaryCyan
 val AccentCyan = PrimaryCyan
-val AccentEmerald = Color(0xFF34D399)
+val AccentEmerald = Color(0xFF4B7950)
 val AccentAmber = TertiaryAmber
 val AccentRose = ErrorRed
 

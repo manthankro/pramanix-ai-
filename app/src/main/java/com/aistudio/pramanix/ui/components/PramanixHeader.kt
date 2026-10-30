@@ -60,6 +60,7 @@ fun PramanixHeader(
                         )
                         Text(
                             text = when (currentModule) {
+                                ModuleId.AGENT -> "Agent Studio"
                                 ModuleId.CHAT -> "Chat Session"
                                 ModuleId.VIVA -> "Viva Defense"
                                 ModuleId.CODING -> "Code Audit"
@@ -122,7 +123,7 @@ fun PramanixHeader(
                 )
                 Spacer(modifier = Modifier.width(3.dp))
                 Text(
-                    text = if (isGroqActive) "Groq Active" else "Groq LPU",
+                    text = if (isGroqActive) "Key saved" else "Connect AI",
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold
                 )

@@ -1,37 +1,34 @@
-# Pramanix AI — Codethon deployment
-
-## Deploy on Netlify
-
-This project has a Vite/React frontend and Netlify Functions for server-side Groq chat. The native Android app is separate and is not deployed by the web deployment.
-
-1. Open https://app.netlify.com/start and choose **Import from Git**.
-2. Connect GitHub and select `manthankro/pramanix-ai-`.
-3. Select the branch `codethon-deploy-fixes` while testing this pull request, or select `main` after the pull request is merged.
-4. Netlify should read `netlify.toml`. Verify build command `npm run build`, publish directory `dist`, and functions directory `netlify/functions`.
-5. In Site configuration → Environment variables, add:
-   - `GROQ_API_KEY` — your private Groq API key.
-   - `GROQ_MODEL` — `llama-3.3-70b-versatile` (optional; this is the default).
-6. Deploy the site. If you add/change environment variables after deploying, trigger a new deploy.
-7. Test `https://YOUR-SITE.netlify.app/api/health`. It should return JSON with `status: "ok"` and `groqEnabled: true`.
-8. Test an actual AI interaction in the app. A health check only verifies the function runs; it does not validate Groq credentials or model access.
+# Deploying Pramanix
 
 ## Local development
 
-Use Node.js 22 or newer.
+Use Node 24, `npm ci`, then run `npm run server` and `npm run dev` in separate terminals. The frontend uses port 3000 and the backend uses port 3001. Enter a key in Settings or configure `GROQ_API_KEY` securely on the server. Optional `GROQ_MODEL` defaults to `llama-3.3-70b-versatile`.
 
-```bash
-npm install
-cp .env.example .env
-# Add GROQ_API_KEY to .env if you want server-side AI
-npm run server
-# In a second terminal:
-npm run dev
-```
+In managed environments with an outbound proxy, Node 24 supports `NODE_USE_ENV_PROXY=1 npm run server`. Preserve proxy settings and platform CA trust. This initialization applies before Node starts. Do not disable certificate verification.
 
-Open http://localhost:3000. Vite proxies `/api/*` to the local Express server on port 3001. The production frontend calls Netlify Functions.
+## Netlify
 
-## Security notes
+Import the repository and select the release branch. `netlify.toml` configures `npm run build`, `dist`, functions in `netlify/functions`, and `/api` redirects. Select Node 24 or configure `NODE_VERSION=24`.
 
-- Never commit a real API key or paste it into chat.
-- A key entered by a user in app settings is stored in that browser's local storage and sent to Groq directly from the browser. For the shared codethon demo, use the Netlify environment variable.
-- The health endpoint reports whether a server-side key exists; it never returns the key.
+For a private/shared-key deployment, set `GROQ_API_KEY` securely in site settings, protect access with your hosting platform's authentication, and configure request quotas and distributed rate limiting. Without a server key, users can supply their own key in app Settings. Changes to environment values may require redeployment.
+
+## Vercel
+
+Use the Vite framework preset, build command `npm run build`, and output directory `dist`. `/api/groq/chat.ts` and `/api/health.ts` implement the API. Configure Node 24 and provider credentials securely. Apply platform authentication/rate limits for a shared server key.
+
+## Validation after deployment
+
+1. Verify `/api/health` returns `status: ok`. `groqEnabled` means a key is present, not that it is valid.
+2. Use Settings → Test connection to verify a real provider response.
+3. Run a small goal, inspect each tool action, and verify the final response.
+4. Inspect a public repository and compare returned metadata to GitHub.
+5. Upload a small text-layer PDF and verify the extracted document before using it.
+6. Create an artifact, save it to the workspace, reload, and verify persistence.
+
+No deployment is performed by a successful build or Git push. The app stores work locally in a browser/device, with no server-side account database or cross-device sync.
+
+## Android distribution
+
+`./gradlew :app:assembleDebug :app:testDebugUnitTest` creates a debug APK. GitHub Actions uploads it as a workflow artifact after successful validation. Install on a physical device or emulator for interaction, lifecycle, document-picker, network, and Keystore tests.
+
+Release builds need your own signing key and a separate release-validation process. Never publish a debug-signed APK as a production release.

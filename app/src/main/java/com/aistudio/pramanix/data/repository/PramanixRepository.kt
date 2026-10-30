@@ -6,187 +6,36 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.UUID
 
-class PramanixRepository {
+class PramanixRepository(context: android.content.Context) {
+    private val prefs = context.getSharedPreferences("pramanix_workspace", 0)
+    private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+    private fun persist() {
+        prefs.edit().putString("projects", json.encodeToString(kotlinx.serialization.builtins.ListSerializer(WorkspaceProject.serializer()), _projects.value)).putString("active", _activeProjectId.value).apply()
+    }
 
-    private val initialTasks = listOf(
-        ProjectTask(
-            id = "t-1",
-            title = "Analyze manthankro/pramanix-ai- dependencies & pyproject.toml",
-            description = "Audit dependencies, verify async worker queues, check licensing.",
-            status = "done",
-            priority = "high",
-            milestone = "M1: Architecture & SRS",
-            progress = 100,
-            startDate = "2026-09-01",
-            dueDate = "2026-09-14"
-        ),
-        ProjectTask(
-            id = "t-2",
-            title = "Dockerize service with multi-stage build container",
-            description = "Minimize container footprint and isolate microservice layers.",
-            status = "in_progress",
-            priority = "high",
-            milestone = "M2: Core Subsystems",
-            progress = 65,
-            startDate = "2026-09-15",
-            dueDate = "2026-10-05"
-        ),
-        ProjectTask(
-            id = "t-3",
-            title = "Write integration tests and Big-O benchmark validation",
-            description = "Verify throughput, latency bounds, and memory safety.",
-            status = "todo",
-            priority = "medium",
-            milestone = "M3: Integration & Tests",
-            progress = 25,
-            startDate = "2026-10-06",
-            dueDate = "2026-10-20"
-        ),
-        ProjectTask(
-            id = "t-4",
-            title = "Prepare oral viva defense & external examiner rubrics",
-            description = "Rehearse core algorithmic questions and failure mitigation answers.",
-            status = "todo",
-            priority = "high",
-            milestone = "M4: Viva & Final Defense",
-            progress = 0,
-            startDate = "2026-10-21",
-            dueDate = "2026-11-05"
-        )
-    )
 
-    private val initialFiles = listOf(
-        ProjectFile(
-            name = "main.py",
-            content = """\"\"\"
-Pramanix Core Entry Point
-Connected to https://github.com/manthankro/pramanix-ai-
-\"\"\"
-import sys
-import logging
-
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger("pramanix.core")
-
-def main():
-    logger.info("[Pramanix Engine] Initializing engineering workspace...")
-    logger.info("Connected to repository: manthankro/pramanix-ai-")
-    print("Pramanix AI Engine Running successfully.")
-
-if __name__ == "__main__":
-    main()
-""",
-            language = "python"
-        ),
-        ProjectFile(
-            name = "Dockerfile",
-            content = """FROM python:3.11-slim as builder
-WORKDIR /app
-COPY pyproject.toml .
-RUN pip install --no-cache-dir --upgrade pip
-
-FROM python:3.11-slim
-WORKDIR /app
-COPY --from=builder /root/.cache /root/.cache
-COPY . .
-ENV PYTHONUNBUFFERED=1
-CMD ["python", "main.py"]
-""",
-            language = "dockerfile"
-        ),
-        ProjectFile(
-            name = "README.md",
-            content = """# Pramanix System Workspace
-
-Connected to https://github.com/manthankro/pramanix-ai-.
-Student engineering project workspace, viva defense preparation, and architecture engine.
-""",
-            language = "markdown"
-        ),
-        ProjectFile(
-            name = "docs/SRS.md",
-            content = """# Software Requirements Specification (SRS)
-## 1. Introduction
-Pramanix is an autonomous engineering assistant designed for university students defending capstones.
-
-## 2. System Architecture
-- Frontend: Jetpack Compose / React UI
-- Core Engine: Python microservice & async task queue
-- Database / Cache: Fast schema validation & in-memory models
-- Security: Role-based permissions, zero-trust rules
-
-## 3. Performance Criteria
-- Sub-500ms response time on code complexity analysis.
-- Offline-first cache resilience for viva practice.
-""",
-            language = "markdown"
-        )
-    )
-
-    private val defaultProject = WorkspaceProject(
-        id = "proj-pramanix-core",
-        name = "Pramanix System Architecture",
-        domain = "Distributed Python & AI Systems",
-        description = "Core microservice and repository architecture for Pramanix platform.",
-        connectedRepo = "manthankro/pramanix-ai-",
-        tasks = initialTasks,
-        files = initialFiles,
-        notes = """## Pramanix Architecture Notes
-- Connected repository: manthankro/pramanix-ai-
-- Default branch: main
-- Tech stack: Python 3.11, Docker, Fast Jetpack Compose UI
-- Objective: Comprehensive student project engineering mentor & viva defense companion.
-- Next action: Finalize external examiner mock presentation.""",
-        createdAt = System.currentTimeMillis() - 86400000L,
-        updatedAt = System.currentTimeMillis()
-    )
-
-    private val _projects = MutableStateFlow(listOf(defaultProject))
+    private val initialProject = WorkspaceProject(id = "personal-project", name = "My engineering project", domain = "Engineering", description = "")
+    private val _projects = MutableStateFlow(runCatching { json.decodeFromString(kotlinx.serialization.builtins.ListSerializer(WorkspaceProject.serializer()), prefs.getString("projects", "") ?: "") }.getOrNull()?.takeIf { it.isNotEmpty() } ?: listOf(initialProject))
     val projects: StateFlow<List<WorkspaceProject>> = _projects.asStateFlow()
 
-    private val _activeProjectId = MutableStateFlow(defaultProject.id)
+    private val _activeProjectId = MutableStateFlow(prefs.getString("active", null) ?: _projects.value.first().id)
     val activeProjectId: StateFlow<String> = _activeProjectId.asStateFlow()
 
     // Default Repo Data
-    val defaultRepoData = RepoData(
-        name = "pramanix-ai-",
-        fullName = "manthankro/pramanix-ai-",
-        description = "Comprehensive AI Engineering Mentor, student project builder, and viva defense companion.",
-        stars = 42,
-        forks = 11,
-        openIssues = 2,
-        language = "Python / Kotlin",
-        defaultBranch = "main",
-        htmlUrl = "https://github.com/manthankro/pramanix-ai-",
-        zipUrl = "https://github.com/manthankro/pramanix-ai-/archive/refs/heads/main.zip",
-        archiveUrl = "https://api.github.com/repos/manthankro/pramanix-ai-/{archive_format}{/ref}",
-        readme = """# Pramanix AI
-Your all-in-one university engineering mentor.
-- 🎓 Deep subject tutoring (DSA, OS, CN, DBMS, System Design)
-- 🚀 Project Builder with automated SRS and Architecture diagram blueprints
-- 💡 Viva Simulator with ruthless external examiner questions
-- ⚡ Real-time code debugger and Big-O complexity analyzer
-""",
-        files = listOf(
-            RepoFile("src/main.py", "file", 1024),
-            RepoFile("Dockerfile", "file", 420),
-            RepoFile("pyproject.toml", "file", 680),
-            RepoFile("docs/SRS.md", "file", 2048),
-            RepoFile("tests/test_core.py", "file", 850)
-        )
-    )
-
     fun selectProject(id: String) {
         _activeProjectId.value = id
+        persist()
     }
 
     fun addProject(project: WorkspaceProject) {
         _projects.value = listOf(project) + _projects.value
         _activeProjectId.value = project.id
+        persist()
     }
 
     fun updateProject(updated: WorkspaceProject) {
         _projects.value = _projects.value.map { if (it.id == updated.id) updated else it }
+        persist()
     }
 
     fun deleteProject(id: String) {
@@ -196,6 +45,7 @@ Your all-in-one university engineering mentor.
         if (_activeProjectId.value == id) {
             _activeProjectId.value = filtered.first().id
         }
+        persist()
     }
 
     fun addTaskToActiveProject(title: String, priority: String, dueDate: String, milestone: String) {

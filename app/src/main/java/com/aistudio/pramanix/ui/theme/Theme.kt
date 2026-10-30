@@ -1,10 +1,10 @@
 package com.aistudio.pramanix.ui.theme
 
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 
-private val CalmIntelligentColorScheme = darkColorScheme(
+private val CalmIntelligentColorScheme = lightColorScheme(
     primary = PrimaryCyan,
     onPrimary = PrimaryCyanDark,
     primaryContainer = PrimaryCyanContainer,
@@ -30,7 +30,7 @@ private val CalmIntelligentColorScheme = darkColorScheme(
 
 @Composable
 fun PramanixTheme(
-    darkTheme: Boolean = true,
+    darkTheme: Boolean = false,
     content: @Composable () -> Unit
 ) {
     MaterialTheme(

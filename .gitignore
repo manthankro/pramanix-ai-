@@ -6,3 +6,11 @@ coverage/
 *.log
 .env*
 !.env.example
+
+.gradle/
+local.properties
+*.keystore
+test-results/
+playwright-report/
+
+.kotlin/

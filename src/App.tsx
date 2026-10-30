@@ -1,831 +1,1285 @@
-import React, { useState, useEffect } from "react";
-import { ModuleId, WorkspaceProject, ChatMessage, VivaQuestion } from "./types";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { icons as Icons } from "./components/icons";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import {
-  sendGroqChat,
-  getStoredGroqApiKey,
-  setStoredGroqApiKey,
-  getStoredGroqModel,
-  setStoredGroqModel,
-  getDownloadZipUrl
-} from "./services/api";
+  MODULES,
+  type ModuleId,
+  type Run,
+  type FileArtifact,
+  type Project,
+} from "./agent/types";
+import {
+  loadProject,
+  loadRuns,
+  readSaved,
+  save,
+  download,
+} from "./agent/storage";
+import { runAgent, githubRead, normalizeRepo } from "./agent/engine";
+import { complete, type Settings } from "./agent/provider";
 
-const INITIAL_PROJECTS: WorkspaceProject[] = [
-  {
-    id: "proj-pramanix-core",
-    name: "Pramanix System Architecture",
-    domain: "Distributed Python & AI Systems",
-    description: "Core microservice and repository architecture for Pramanix platform.",
-    connectedRepo: "manthankro/pramanix-ai-",
-    tasks: [
-      {
-        id: "t-1",
-        title: "Analyze manthankro/pramanix-ai- dependencies & pyproject.toml",
-        status: "done",
-        priority: "high",
-        milestone: "M1: Architecture & SRS",
-        progress: 100,
-        startDate: "2026-09-01",
-        dueDate: "2026-09-14",
-      },
-      {
-        id: "t-2",
-        title: "Dockerize service with multi-stage build container",
-        status: "in_progress",
-        priority: "high",
-        milestone: "M2: Core Subsystems",
-        progress: 65,
-        startDate: "2026-09-15",
-        dueDate: "2026-10-05",
-      },
-      {
-        id: "t-3",
-        title: "Write integration tests and Big-O benchmark validation",
-        status: "todo",
-        priority: "medium",
-        milestone: "M3: Integration & Tests",
-        progress: 25,
-        startDate: "2026-10-06",
-        dueDate: "2026-10-20",
-      },
-      {
-        id: "t-4",
-        title: "Prepare oral viva defense & external examiner rubrics",
-        status: "todo",
-        priority: "high",
-        milestone: "M4: Viva & Final Defense",
-        progress: 0,
-        startDate: "2026-10-21",
-        dueDate: "2026-11-05",
-      },
-    ],
-    files: [
-      {
-        name: "main.py",
-        content: `"""
-Pramanix Core Entry Point
-Connected to https://github.com/manthankro/pramanix-ai-
-Powered by Groq LPUs (~180ms latency)
-"""
-import sys
-import logging
-
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger("pramanix.core")
-
-def main():
-    logger.info("[Pramanix Engine] Initializing engineering workspace...")
-    print("Pramanix AI Engine Running successfully.")
-
-if __name__ == "__main__":
-    main()
-`,
-        language: "python",
-      },
-      {
-        name: "Dockerfile",
-        content: `FROM python:3.11-slim as builder
-WORKDIR /app
-COPY pyproject.toml .
-RUN pip install --no-cache-dir .
-
-FROM python:3.11-slim
-WORKDIR /app
-COPY . .
-CMD ["python", "main.py"]
-`,
-        language: "dockerfile",
-      },
-      {
-        name: "docs/SRS.md",
-        content: `# Software Requirements Specification (SRS)
-## 1. System Scope
-Autonomous AI Engineering Mentor and viva defense preparation suite.
-## 2. Low-Latency Inference
-Powered by Groq LPUs with sub-200ms token streaming.
-`,
-        language: "markdown",
-      },
-    ],
-    notes: `## Pramanix Architecture Notes\n- Connected repo: manthankro/pramanix-ai-\n- Inference: Groq LPUs\n- Dual-Platform: Web Studio & Native Android App`,
-    createdAt: Date.now() - 86400000,
-    updatedAt: Date.now(),
-  },
-];
+const suggestions: Record<string, string[]> = {
+  agent: [
+    "Find the biggest risks in my project",
+    "Create an implementation roadmap",
+    "Help me prepare for my project defense",
+  ],
+  github: [
+    "Explain the repository architecture",
+    "Review dependencies and testing gaps",
+    "Find the best place to start contributing",
+  ],
+  builder: [
+    "Design a campus resource booking system",
+    "Specify an accessible study companion",
+    "Plan an IoT air-quality dashboard",
+  ],
+  coding: [
+    "Find bugs and edge cases in my code",
+    "Explain time and space complexity",
+    "Propose a refactor with regression tests",
+  ],
+  viva: [
+    "Start my project defense",
+    "Ask me an architecture question",
+    "Evaluate my answer in the context below",
+  ],
+  tutor: [
+    "Explain database indexing with examples",
+    "Teach me how backpressure works",
+    "Quiz me on distributed consensus",
+  ],
+  notes: [
+    "Create revision notes from my document",
+    "Generate ten flashcards",
+    "Build a practice quiz with explanations",
+  ],
+  research: [
+    "Compare the approaches in my sources",
+    "Create a literature review plan",
+    "Identify gaps in my research proposal",
+  ],
+  career: [
+    "Review my resume for this role",
+    "Run a backend engineering interview",
+    "Improve my project experience bullets",
+  ],
+  chat: [
+    "Help me reason about an architecture decision",
+    "Explain a concept from my project",
+    "What should I work on next?",
+  ],
+};
+function Icon({ name, size = 18 }: { name: string; size?: number }) {
+  const Component =
+    (Icons as unknown as Record<string, typeof Icons.Sparkles>)[name] ||
+    Icons.Sparkles;
+  return <Component size={size} aria-hidden="true" />;
+}
+function Markdown({ children }: { children: string }) {
+  return (
+    <div className="markdown">
+      <ReactMarkdown remarkPlugins={[remarkGfm]}>{children}</ReactMarkdown>
+    </div>
+  );
+}
+function uid() {
+  return crypto.randomUUID();
+}
 
 export default function App() {
-  const [currentModule, setCurrentModule] = useState<ModuleId>("github");
-  const [projects, setProjects] = useState<WorkspaceProject[]>(() => {
-    try {
-      const saved = localStorage.getItem("pramanix_projects");
-      return saved ? JSON.parse(saved) : INITIAL_PROJECTS;
-    } catch {
-      return INITIAL_PROJECTS;
-    }
+  const [module, setModule] = useState<ModuleId>("agent");
+  const [project, setProject] = useState(loadProject);
+  const [runs, setRuns] = useState(loadRuns);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [goal, setGoal] = useState("");
+  const [context, setContext] = useState("");
+  const [showContext, setShowContext] = useState(false);
+  const [settings, setSettings] = useState<Settings>(() => {
+    const storedKey = readSaved<unknown>("pramanix.key.v2", "");
+    const storedModel = readSaved<unknown>("pramanix.model.v2", "");
+    const key = typeof storedKey === "string" ? storedKey : "";
+    return {
+      key,
+      model:
+        storedModel === "llama-3.1-8b-instant"
+          ? storedModel
+          : "llama-3.3-70b-versatile",
+      remember: !!key,
+    };
   });
-  const [activeProjectId, setActiveProjectId] = useState<string>(() => projects[0]?.id || "proj-pramanix-core");
-  const activeProject = projects.find((p) => p.id === activeProjectId) || projects[0];
-
-  // Groq State
-  const [groqKey, setGroqKey] = useState(getStoredGroqApiKey());
-  const [groqModel, setGroqModel] = useState(getStoredGroqModel());
-  const [showGroqModal, setShowGroqModal] = useState(false);
-  const [tempKey, setTempKey] = useState(groqKey);
-  const [testResult, setTestResult] = useState<string | null>(null);
-  const [isTesting, setIsTesting] = useState(false);
-
-  // Chat State
-  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([
-    {
-      id: "init-1",
-      role: "assistant",
-      content: "👋 Welcome to **Pramanix AI Agent**! Powered by high-speed Groq LPUs (~180ms inference). How can I assist your engineering project today?",
-      timestamp: Date.now(),
-      tags: ["Groq LPU", "System Ready"]
-    }
-  ]);
-  const [chatInput, setChatInput] = useState("");
-  const [isAnalyzing, setIsAnalyzing] = useState(false);
-
-  // Viva Questions
-  const [vivaQuestions, setVivaQuestions] = useState<VivaQuestion[]>([
-    {
-      question: "Why did you choose this architecture over a monolithic design, and what are its trade-offs?",
-      idealAnswer: "A modular microservice architecture isolates failures and allows decoupled horizontal scaling at the cost of distributed latency.",
-      score: undefined,
-      feedback: undefined
-    },
-    {
-      question: "What is the exact Big-O Time and Space complexity of your core processing queue?",
-      idealAnswer: "Enqueue and dequeue operations are O(1) amortized using a ring buffer, with O(N) auxiliary space proportional to max inflight items.",
-      score: undefined,
-      feedback: undefined
-    }
-  ]);
-  const [studentVivaAnswers, setStudentVivaAnswers] = useState<Record<number, string>>({});
-
-  // Code Assistant
-  const [codeSnippet, setCodeSnippet] = useState(`def process_items(items):\n    res = []\n    for i in range(len(items)):\n        for j in range(len(items)):\n            if items[i] == items[j] and i != j:\n                res.append(items[i])\n    return res`);
-  const [codeAuditResult, setCodeAuditResult] = useState<string | null>(null);
-
-  // Builder Wizard State
-  const [builderTitle, setBuilderTitle] = useState("");
-  const [builderDomain, setBuilderDomain] = useState("Distributed Systems & AI");
-  const [builderDesc, setBuilderDesc] = useState("");
-
-  // Save projects to localStorage
+  const [draftSettings, setDraftSettings] = useState<Settings>(settings);
+  const [showSettings, setShowSettings] = useState(false);
+  const [mobile, setMobile] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [storageError, setStorageError] = useState(false);
+  const [health, setHealth] = useState<
+    "checking" | "configured" | "unconfigured" | "unavailable"
+  >("checking");
+  const [testing, setTesting] = useState(false);
+  const [connection, setConnection] = useState("");
+  const [repoResult, setRepoResult] = useState("");
+  const [repoLoading, setRepoLoading] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [taskInput, setTaskInput] = useState("");
+  const abort = useRef<AbortController | null>(null);
+  const runningRef = useRef(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const end = useRef<HTMLDivElement>(null);
+  const activeRun = runs.find((r) => r.id === selected);
+  const busy = runs.some((r) => r.status === "running");
+  const current = MODULES.find((m) => m.id === module)!;
+  const editor = project.files.find((f) => f.id === editing);
+  const done = project.tasks.filter((t) => t.status === "done").length;
   useEffect(() => {
-    try {
-      localStorage.setItem("pramanix_projects", JSON.stringify(projects));
-    } catch (e) {
-      console.warn("Storage failed", e);
+    setStorageError(!save("pramanix.workspace.v2", project));
+  }, [project]);
+  useEffect(() => {
+    if (!save("pramanix.runs.v2", runs.slice(0, 30))) setStorageError(true);
+  }, [runs]);
+  useEffect(() => {
+    fetch("/api/health", { signal: AbortSignal.timeout(8000) })
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((d) =>
+        setHealth(
+          d.status === "ok"
+            ? d.groqEnabled
+              ? "configured"
+              : "unconfigured"
+            : "unavailable",
+        ),
+      )
+      .catch(() => setHealth("unavailable"));
+    return () => abort.current?.abort();
+  }, []);
+  useEffect(() => {
+    if (activeRun?.status === "running")
+      end.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [activeRun?.steps.length, activeRun?.messages.length]);
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(""), 4500);
+    return () => clearTimeout(t);
+  }, [notice]);
+  useEffect(() => {
+    if (!showSettings && !editing) return;
+    const previous = document.activeElement as HTMLElement | null;
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+    const focusable = () =>
+      Array.from(
+        dialog?.querySelectorAll<HTMLElement>(
+          'button:not(:disabled), a[href], input, select, textarea, [tabindex="0"]',
+        ) || [],
+      );
+    const elements = focusable();
+    if (!dialog?.contains(document.activeElement)) elements[0]?.focus();
+    const keydown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setShowSettings(false);
+        setEditing(null);
+      }
+      if (event.key === "Tab") {
+        const fields = focusable();
+        const first = fields[0];
+        const last = fields.at(-1);
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last?.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first?.focus();
+        }
+      }
+    };
+    document.addEventListener("keydown", keydown);
+    return () => {
+      document.removeEventListener("keydown", keydown);
+      previous?.focus();
+    };
+  }, [showSettings, editing]);
+  useEffect(() => {
+    if (showSettings) {
+      setDraftSettings(settings);
+      setConnection("");
     }
-  }, [projects]);
-
-  const handleSaveGroqSettings = () => {
-    setStoredGroqApiKey(tempKey);
-    setStoredGroqModel(groqModel);
-    setGroqKey(tempKey);
-    setShowGroqModal(false);
+  }, [showSettings]);
+  const navigate = (id: ModuleId) => {
+    setModule(id);
+    setSelected(null);
+    setGoal("");
+    setMobile(false);
   };
-
-  const handleTestGroqKey = async () => {
-    if (!tempKey.trim()) {
-      setTestResult("⚠️ Please enter an API key first.");
+  const updateProject = (patch: Partial<Project>) =>
+    setProject((p) => ({ ...p, ...patch }));
+  const updateRun = (run: Run) =>
+    setRuns((rs) => rs.map((r) => (r.id === run.id ? run : r)));
+  async function submit(e?: FormEvent) {
+    e?.preventDefault();
+    if (!goal.trim() || runningRef.current) return;
+    if (goal.length + context.length > 24000) {
+      setNotice("Keep the goal and context under 24,000 characters.");
       return;
     }
-    setIsTesting(true);
-    setTestResult(null);
-    const start = Date.now();
-    try {
-      const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "Authorization": `Bearer ${tempKey.trim()}`,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          model: "llama-3.1-8b-instant",
-          messages: [{ role: "user", content: "ping" }],
-          max_tokens: 5
-        })
-      });
-      const latency = Date.now() - start;
-      if (res.ok) {
-        setTestResult(`✅ Connected to Groq LPUs! Latency: ${latency}ms`);
-      } else {
-        const err = await res.json().catch(() => ({}));
-        setTestResult(`❌ Connection error: ${err.error?.message || res.statusText}`);
-      }
-    } catch (e: any) {
-      setTestResult(`❌ Network error: ${e.message}`);
-    } finally {
-      setIsTesting(false);
-    }
-  };
-
-  const handleSendChat = async () => {
-    if (!chatInput.trim() || isAnalyzing) return;
-    const userText = chatInput.trim();
-    setChatInput("");
-    const userMsg: ChatMessage = {
-      id: "u-" + Date.now(),
-      role: "user",
-      content: userText,
-      timestamp: Date.now()
+    runningRef.current = true;
+    const content = `${goal.trim()}${context.trim() ? `\n\nUSER-SUPPLIED CONTEXT:\n${context.trim()}` : ""}`;
+    const continuing =
+      activeRun?.module === module && activeRun.status === "done"
+        ? activeRun.messages.slice(-6)
+        : [];
+    const run: Run = {
+      id: uid(),
+      module,
+      goal: goal.trim(),
+      createdAt: Date.now(),
+      status: "running",
+      steps: [],
+      messages: [...continuing, { role: "user", content }],
+      artifacts: [],
     };
-    setChatMessages(prev => [...prev, userMsg]);
-    setIsAnalyzing(true);
-
+    setRuns((rs) => [run, ...rs].slice(0, 30));
+    setSelected(run.id);
+    setGoal("");
+    abort.current = new AbortController();
     try {
-      const sys = "You are Pramanix AI, a rigorous university engineering professor and capstone architect. Give mathematically sound, Big-O conscious, viva-ready guidance.";
-      const reply = await sendGroqChat(sys, userText, groqModel);
-      const assistantMsg: ChatMessage = {
-        id: "a-" + Date.now(),
-        role: "assistant",
-        content: reply,
-        timestamp: Date.now(),
-        tags: groqKey ? ["Groq LPU", groqModel] : ["Pramanix Offline"]
+      await runAgent(run, project, settings, abort.current.signal, updateRun);
+    } finally {
+      runningRef.current = false;
+    }
+  }
+  async function connectRepo() {
+    setRepoLoading(true);
+    setRepoResult("");
+    try {
+      const repo = normalizeRepo(project.repo);
+      const data = JSON.parse(await githubRead(repo, "__overview__"));
+      updateProject({ repo });
+      setRepoResult(
+        `${data.name}\n${data.description || "No description"}\n${data.language || "Multiple languages"} · ${data.stars} stars · ${data.forks} forks · ${data.issues} open issues\nDefault branch: ${data.branch}`,
+      );
+    } catch (e) {
+      setRepoResult(
+        e instanceof Error ? e.message : "Repository lookup failed.",
+      );
+    } finally {
+      setRepoLoading(false);
+    }
+  }
+  async function upload(file?: File) {
+    if (!file) return;
+    const pdf = /\.pdf$/i.test(file.name);
+    if (
+      !pdf &&
+      !/\.(txt|md|csv|json|py|ts|tsx|js|kt|java|html|css|xml|toml|yaml|yml)$/i.test(
+        file.name,
+      )
+    ) {
+      setNotice("Choose a PDF, text document, or source-code file.");
+      return;
+    }
+    if (file.size > (pdf ? 10 * 1024 * 1024 : 150000)) {
+      setNotice(
+        pdf
+          ? "Choose a PDF smaller than 10 MB."
+          : "Choose a text file smaller than 150 KB.",
+      );
+      return;
+    }
+    try {
+      if (pdf) setNotice("Extracting PDF text…");
+      const content = pdf
+        ? await (await import("./agent/documents")).extractPdf(file)
+        : await file.text();
+      if (content.includes("\0"))
+        throw new Error(
+          "This looks like a binary file. Choose a text document.",
+        );
+      const f = {
+        id: uid(),
+        name: pdf ? `${file.name}.txt` : file.name,
+        content,
+        createdAt: Date.now(),
       };
-      setChatMessages(prev => [...prev, assistantMsg]);
-    } catch (err: any) {
-      setChatMessages(prev => [
-        ...prev,
-        {
-          id: "err-" + Date.now(),
-          role: "assistant",
-          content: `⚠️ Error: ${err.message}. Please verify your Groq API key in the top bar.`,
-          timestamp: Date.now()
-        }
-      ]);
-    } finally {
-      setIsAnalyzing(false);
+      setProject((p) => ({ ...p, files: [...p.files, f] }));
+      setNotice(`${file.name} added to project context.`);
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "Unable to read file.");
     }
-  };
-
-  const handleAuditCode = async (task: "complexity" | "bugs" | "refactor") => {
-    setIsAnalyzing(true);
-    try {
-      const sys = "You are a senior algorithmic auditor and Big-O specialist.";
-      const prompt = `Code snippet:\n\`\`\`python\n${codeSnippet}\n\`\`\`\nAudit task: ${task}. Derive exact worst-case and average-case bounds or suggest clean refactoring.`;
-      const reply = await sendGroqChat(sys, prompt, groqModel);
-      setCodeAuditResult(reply);
-    } catch (e: any) {
-      setCodeAuditResult(`⚠️ Error: ${e.message}`);
-    } finally {
-      setIsAnalyzing(false);
-    }
-  };
-
-  const handleSubmitVivaAnswer = async (index: number) => {
-    const ans = studentVivaAnswers[index];
-    if (!ans) return;
-    setIsAnalyzing(true);
-    const q = vivaQuestions[index];
-    try {
-      const sys = "You are a strict External University Examiner evaluating an engineering capstone oral defense.";
-      const prompt = `Oral Question: "${q.question}"\nStudent Answer: "${ans}"\n\nScore the answer 1 to 10 (Format: SCORE: X/10). Provide 2-3 sentences of rubric critique highlighting technical depth, Big-O, and edge cases.`;
-      const feedback = await sendGroqChat(sys, prompt, groqModel);
-      const scoreMatch = feedback.match(/SCORE:\s*(\d+)/i);
-      const score = scoreMatch ? parseInt(scoreMatch[1], 10) : 7;
-      setVivaQuestions(prev => {
-        const next = [...prev];
-        next[index] = { ...q, studentAnswer: ans, score, feedback };
-        return next;
-      });
-    } catch (e: any) {
-      alert(`Viva scoring error: ${e.message}`);
-    } finally {
-      setIsAnalyzing(false);
-    }
-  };
-
-  const modules: { id: ModuleId; label: string; icon: string; category: string }[] = [
-    { id: "github", label: "GitHub Mentor", icon: "🐙", category: "Repo Intelligence" },
-    { id: "builder", label: "Project Builder", icon: "🛠️", category: "Architecture & SRS" },
-    { id: "workspace", label: "Project Workspace", icon: "📊", category: "Milestones & Code" },
-    { id: "viva", label: "Oral Viva Simulator", icon: "🎓", category: "Examiner Rubric" },
-    { id: "coding", label: "Coding Assistant", icon: "⚡", category: "Big-O & Bugs" },
-    { id: "chat", label: "AI General Chat", icon: "💬", category: "Mentor Companion" },
-  ];
-
+    if (fileInput.current) fileInput.current.value = "";
+  }
+  function addArtifact(f: FileArtifact) {
+    setProject((p) => ({
+      ...p,
+      files: [...p.files.filter((existing) => existing.id !== f.id), f],
+    }));
+    setNotice(`${f.name} saved to workspace.`);
+  }
+  const configured = Boolean(settings.key) || health === "configured";
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[#09090B] text-slate-100 font-sans">
-      {/* Sidebar */}
-      <aside className="w-64 border-r border-slate-800 bg-[#0E0E12] flex flex-col p-4 shrink-0">
-        <div className="flex items-center gap-3 pb-4 border-b border-slate-800">
-          <div className="w-9 h-9 rounded-lg bg-indigo-600 flex items-center justify-center font-black text-white text-base shadow-lg shadow-indigo-600/30">
-            PX
-          </div>
-          <div>
-            <h1 className="font-bold text-white text-base leading-tight">Pramanix</h1>
-            <p className="text-xs text-cyan-400 font-medium">AI Engineering Mentor</p>
-          </div>
-        </div>
-
-        {/* Connected Repo Pill */}
-        <div className="mt-3 p-2.5 rounded-lg bg-slate-900/80 border border-slate-800 text-xs">
-          <span className="text-slate-400 block text-[10px] uppercase font-bold tracking-wider">Connected Repo</span>
-          <span className="text-cyan-300 font-mono text-[11px] font-semibold truncate block">
-            {activeProject.connectedRepo || "manthankro/pramanix-ai-"}
+    <div className="app-shell">
+      {mobile && (
+        <button
+          className="nav-scrim"
+          aria-label="Close navigation"
+          onClick={() => setMobile(false)}
+        />
+      )}
+      <aside
+        inert={showSettings || !!editing}
+        className={`sidebar ${mobile ? "is-open" : ""}`}
+      >
+        <a
+          className="brand"
+          href="#"
+          onClick={(e) => {
+            e.preventDefault();
+            navigate("agent");
+          }}
+        >
+          <span className="brand-mark">
+            <Icons.Aperture size={25} />
           </span>
-        </div>
-
-        {/* Modules Navigation */}
-        <nav className="mt-4 flex-1 space-y-1 overflow-y-auto pr-1">
-          <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wider px-2 py-1">Modules & Studio</div>
-          {modules.map((m) => {
-            const isSelected = currentModule === m.id;
-            return (
-              <button
-                key={m.id}
-                onClick={() => setCurrentModule(m.id)}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-left text-xs transition-all ${
-                  isSelected
-                    ? "bg-indigo-600/20 text-white border border-indigo-500 font-bold shadow-sm"
-                    : "text-slate-400 hover:bg-slate-900 hover:text-slate-200"
-                }`}
-              >
-                <span className="text-sm">{m.icon}</span>
-                <div className="flex-1 truncate">
-                  <div className="truncate">{m.label}</div>
-                  <div className="text-[10px] text-slate-500 font-normal">{m.category}</div>
-                </div>
-              </button>
-            );
-          })}
-        </nav>
-
-        {/* Platform tag */}
-        <div className="pt-3 border-t border-slate-800 text-[11px] text-slate-500 flex items-center justify-between">
-          <span>Dual Web & Android</span>
-          <span className="px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-400 font-mono text-[10px] font-bold">Groq LPU</span>
-        </div>
-      </aside>
-
-      {/* Main Area */}
-      <div className="flex-1 flex flex-col overflow-hidden">
-        {/* Top Header */}
-        <header className="h-14 border-b border-slate-800 bg-[#0E0E12] px-6 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-3">
-            <span className="font-bold text-slate-100 text-sm">
-              {modules.find((m) => m.id === currentModule)?.label}
-            </span>
-            <span className="text-xs text-slate-500">•</span>
-            <span className="text-xs text-cyan-400 font-medium">Project: {activeProject.name}</span>
-          </div>
-
-          <div className="flex items-center gap-3">
-            {/* Groq LPU Status Pill */}
+          <span>
+            pramanix<span className="brand-dot">.</span>
+            <small>YOUR ENGINEERING CO-PILOT</small>
+          </span>
+        </a>
+        <button className="new-run" onClick={() => navigate("agent")}>
+          <Icons.Plus size={17} /> New agent run <kbd>↗</kbd>
+        </button>
+        <div className="nav-label">WORKSPACE</div>
+        <nav aria-label="Modules">
+          {MODULES.map((m) => (
             <button
-              onClick={() => {
-                setTempKey(groqKey);
-                setShowGroqModal(true);
-              }}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                groqKey
-                  ? "bg-emerald-950/80 text-emerald-400 border border-emerald-600/50 hover:bg-emerald-900/60"
-                  : "bg-amber-950/80 text-amber-400 border border-amber-600/50 hover:bg-amber-900/60"
-              }`}
+              key={m.id}
+              className={`nav-item ${module === m.id ? "active" : ""}`}
+              aria-current={module === m.id ? "page" : undefined}
+              onClick={() => navigate(m.id)}
             >
-              <span>⚡</span>
-              <span>{groqKey ? "Groq Active" : "Set Groq Key"}</span>
+              <Icon name={m.icon} />
+              <span>{m.name}</span>
+              {m.id === "agent" && <span className="nav-badge">AI</span>}
             </button>
-
-            {/* 1-Click ZIP Download */}
-            <a
-              href={getDownloadZipUrl(activeProject.connectedRepo)}
-              target="_blank"
-              rel="noreferrer"
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700"
+          ))}
+        </nav>
+        <div className="recent">
+          <div className="nav-label">
+            RECENT RUNS <span>{runs.length}</span>
+          </div>
+          {runs.slice(0, 4).map((r) => (
+            <button
+              key={r.id}
+              title={r.goal}
+              onClick={() => {
+                setSelected(r.id);
+                setModule(r.module);
+                setMobile(false);
+              }}
             >
-              <span>📦</span>
-              <span>Source ZIP</span>
-            </a>
+              <span className={`status-dot ${r.status}`} />
+              <span>{r.goal}</span>
+            </button>
+          ))}
+          {!runs.length && <p>Your work will appear here.</p>}
+        </div>
+        <button className="profile" onClick={() => setShowSettings(true)}>
+          <span className="avatar">ME</span>
+          <span>
+            Personal workspace
+            <small>
+              {configured ? "AI key configured" : "Connect your AI provider"}
+            </small>
+          </span>
+          <Icons.Settings2 size={17} />
+        </button>
+      </aside>
+      <div className="main-shell" inert={showSettings || !!editing}>
+        <header className="topbar">
+          <div className="breadcrumbs">
+            <button
+              className="icon-button mobile-menu"
+              aria-label="Open navigation"
+              onClick={() => setMobile(true)}
+            >
+              <Icons.Menu />
+            </button>
+            <span>Workspace</span>
+            <Icons.ChevronRight size={14} />
+            <strong>{current.name}</strong>
+          </div>
+          <div className="top-actions">
+            <span className={`connection ${configured ? "online" : ""}`}>
+              <span />
+              {configured ? "Key configured" : "AI not connected"}
+            </span>
+            <button
+              className="button small"
+              onClick={() => setShowSettings(true)}
+            >
+              <Icons.SlidersHorizontal size={15} /> Settings
+            </button>
           </div>
         </header>
-
-        {/* Content View */}
-        <main className="flex-1 overflow-y-auto p-6 bg-[#09090B]">
-          {/* Module 1: GitHub Mentor */}
-          {currentModule === "github" && (
-            <div className="max-w-4xl mx-auto space-y-6">
-              <div className="p-5 rounded-xl bg-slate-900 border border-slate-800">
-                <h2 className="text-base font-bold text-white mb-1">GitHub Repository Intelligence</h2>
-                <p className="text-xs text-slate-400 mb-4">
-                  Audit AST complexity, inspect Dockerfiles, and generate viva questions for any connected repository.
-                </p>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    defaultValue="manthankro/pramanix-ai-"
-                    className="flex-1 px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-200 focus:outline-none focus:border-indigo-500 font-mono"
-                  />
-                  <button className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-bold text-white transition-all">
-                    Connect Repo
-                  </button>
-                </div>
-              </div>
-
-              {/* Stats Grid */}
-              <div className="grid grid-cols-4 gap-4">
-                {[
-                  { label: "Stars", val: "42", color: "text-amber-400" },
-                  { label: "Forks", val: "11", color: "text-cyan-400" },
-                  { label: "Open Issues", val: "2", color: "text-rose-400" },
-                  { label: "Tech Stack", val: "Python + Kotlin", color: "text-emerald-400" },
-                ].map((s, idx) => (
-                  <div key={idx} className="p-4 rounded-xl bg-slate-900 border border-slate-800 text-center">
-                    <div className={`text-xl font-bold ${s.color}`}>{s.val}</div>
-                    <div className="text-[11px] text-slate-500 font-medium uppercase mt-0.5">{s.label}</div>
-                  </div>
-                ))}
-              </div>
-
-              {/* Architecture Blueprint Card */}
-              <div className="p-5 rounded-xl bg-slate-900 border border-slate-800">
-                <h3 className="text-sm font-bold text-cyan-400 mb-2">System Architecture Blueprint</h3>
-                <ul className="text-xs text-slate-300 space-y-2 leading-relaxed">
-                  <li>• <b>Low-Latency Inference:</b> Groq LPUs running <code>llama-3.3-70b-versatile</code> for sub-200ms token streaming.</li>
-                  <li>• <b>Dual-Platform Target:</b> Web Platform (React 19 / TypeScript / Vite) and Native Android (Kotlin / Compose).</li>
-                  <li>• <b>Oral Defense Engine:</b> Automated external examiner rubric scoring and exemplar answers.</li>
-                </ul>
-              </div>
-            </div>
-          )}
-
-          {/* Module 2: Project Builder */}
-          {currentModule === "builder" && (
-            <div className="max-w-3xl mx-auto space-y-6">
-              <div className="p-6 rounded-xl bg-slate-900 border border-slate-800 space-y-4">
-                <h2 className="text-base font-bold text-white">Capstone Project Builder & SRS Generator</h2>
-                <p className="text-xs text-slate-400">
-                  Select your engineering domain and draft formal Software Requirements Specifications (SRS).
-                </p>
-
+        {storageError && (
+          <div className="warning" role="alert">
+            Browser storage is full or unavailable. Export your workspace to
+            preserve changes.
+          </div>
+        )}
+        <main id="main-content">
+          {module === "workspace" ? (
+            <div className="workspace-page page-wrap">
+              <div className="page-heading">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Project Name</label>
-                  <input
-                    type="text"
-                    value={builderTitle}
-                    onChange={(e) => setBuilderTitle(e.target.value)}
-                    placeholder="e.g. Distributed Consensus Engine"
-                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
-                  />
+                  <div className="eyebrow">YOUR PROJECT, IN ONE PLACE</div>
+                  <h1>Make room for great work.</h1>
+                  <p>
+                    Keep your source material, decisions, and next steps
+                    together.
+                  </p>
                 </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Engineering Domain</label>
-                  <select
-                    value={builderDomain}
-                    onChange={(e) => setBuilderDomain(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
-                  >
-                    <option>Distributed Systems & AI</option>
-                    <option>IoT & Embedded Firmware</option>
-                    <option>Cybersecurity & Cryptography</option>
-                    <option>Computer Vision & Robotics</option>
-                    <option>Cloud Infrastructure & DevOps</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Problem Statement</label>
-                  <textarea
-                    rows={3}
-                    value={builderDesc}
-                    onChange={(e) => setBuilderDesc(e.target.value)}
-                    placeholder="Describe the architectural challenge your capstone addresses..."
-                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
-                  />
-                </div>
-
                 <button
-                  onClick={() => {
-                    if (!builderTitle.trim()) return;
-                    const newP: WorkspaceProject = {
-                      id: "proj-" + Date.now(),
-                      name: builderTitle,
-                      domain: builderDomain,
-                      description: builderDesc,
-                      connectedRepo: "manthankro/pramanix-ai-",
-                      tasks: [
-                        { id: "t-b1", title: "Review SRS & Non-Functional Requirements", status: "done", priority: "high" },
-                        { id: "t-b2", title: "Initialize Docker boilerplate & dependencies", status: "in_progress", priority: "high" },
-                        { id: "t-b3", title: "Benchmark Big-O queue throughput", status: "todo", priority: "high" },
-                      ],
-                      files: [
-                        { name: "main.py", content: `# ${builderTitle}\nprint("Running ${builderTitle}...")\n`, language: "python" },
-                        { name: "docs/SRS.md", content: `# ${builderTitle} SRS\n${builderDesc}`, language: "markdown" }
-                      ],
-                      notes: builderDesc,
-                      createdAt: Date.now(),
-                      updatedAt: Date.now()
-                    };
-                    setProjects(prev => [newP, ...prev]);
-                    setActiveProjectId(newP.id);
-                    setCurrentModule("workspace");
-                  }}
-                  className="w-full py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 font-bold text-xs text-white transition-all shadow-md shadow-indigo-600/30"
+                  className="button"
+                  onClick={() =>
+                    download(
+                      "pramanix-workspace.json",
+                      JSON.stringify(project, null, 2),
+                      "application/json",
+                    )
+                  }
                 >
-                  🚀 Generate & Deploy to Workspace
+                  <Icons.Download size={16} /> Export project
                 </button>
               </div>
-            </div>
-          )}
-
-          {/* Module 3: Project Workspace */}
-          {currentModule === "workspace" && (
-            <div className="max-w-5xl mx-auto space-y-6">
-              {/* Workspace Header */}
-              <div className="p-5 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-between">
-                <div>
-                  <h2 className="text-base font-bold text-white">{activeProject.name}</h2>
-                  <p className="text-xs text-cyan-400">{activeProject.domain} • Repo: {activeProject.connectedRepo}</p>
-                </div>
-                <div className="text-right">
-                  <div className="text-2xl font-black text-emerald-400">
-                    {Math.round((activeProject.tasks.filter(t => t.status === "done").length / (activeProject.tasks.length || 1)) * 100)}%
+              <div className="workspace-grid">
+                <section className="panel">
+                  <div className="panel-title">
+                    <Icons.FolderOpen size={19} />
+                    <h2>Project details</h2>
                   </div>
-                  <div className="text-[10px] text-slate-500 uppercase font-semibold">Progress</div>
-                </div>
-              </div>
-
-              {/* Tasks Kanban */}
-              <div className="space-y-3">
-                <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider">Milestone Tasks</h3>
-                <div className="space-y-2">
-                  {activeProject.tasks.map((task) => (
-                    <div
-                      key={task.id}
-                      className="p-3.5 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-between"
+                  <label>
+                    Project name
+                    <input
+                      value={project.name}
+                      maxLength={150}
+                      onChange={(e) => updateProject({ name: e.target.value })}
+                    />
+                  </label>
+                  <label>
+                    What are you building?
+                    <textarea
+                      rows={3}
+                      value={project.description}
+                      maxLength={6000}
+                      onChange={(e) =>
+                        updateProject({ description: e.target.value })
+                      }
+                      placeholder="The problem, users, and constraints…"
+                    />
+                  </label>
+                  <label>
+                    Engineering notes
+                    <textarea
+                      rows={5}
+                      value={project.notes}
+                      maxLength={12000}
+                      onChange={(e) => updateProject({ notes: e.target.value })}
+                      placeholder="Architecture decisions, requirements, useful context…"
+                    />
+                  </label>
+                  <p className="muted tiny">
+                    Saved in this browser. Export a backup before clearing site
+                    data.
+                  </p>
+                </section>
+                <section className="panel">
+                  <div className="panel-title">
+                    <Icons.ListTodo size={19} />
+                    <h2>Next steps</h2>
+                    <span className="pill">
+                      {done}/{project.tasks.length}
+                    </span>
+                  </div>
+                  <div className="progress">
+                    <span
+                      style={{
+                        width: `${project.tasks.length ? (done / project.tasks.length) * 100 : 0}%`,
+                      }}
+                    />
+                  </div>
+                  <form
+                    className="task-form"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!taskInput.trim()) return;
+                      setProject((p) => ({
+                        ...p,
+                        tasks: [
+                          ...p.tasks,
+                          {
+                            id: uid(),
+                            title: taskInput.trim(),
+                            status: "todo",
+                          },
+                        ],
+                      }));
+                      setTaskInput("");
+                    }}
+                  >
+                    <input
+                      aria-label="New task"
+                      value={taskInput}
+                      maxLength={300}
+                      onChange={(e) => setTaskInput(e.target.value)}
+                      placeholder="Add a concrete next step…"
+                    />
+                    <button
+                      className="icon-button"
+                      aria-label="Add task"
+                      disabled={!taskInput.trim()}
                     >
-                      <div className="flex items-center gap-3">
-                        <input
-                          type="checkbox"
-                          checked={task.status === "done"}
-                          onChange={() => {
-                            setProjects(prev => prev.map(p => {
-                              if (p.id !== activeProject.id) return p;
-                              const updatedTasks = p.tasks.map(t =>
-                                t.id === task.id ? { ...t, status: t.status === "done" ? ("todo" as const) : ("done" as const) } : t
-                              );
-                              return { ...p, tasks: updatedTasks };
-                            }));
-                          }}
-                          className="w-4 h-4 rounded text-indigo-600 accent-indigo-600 cursor-pointer"
-                        />
-                        <div>
-                          <div className={`text-xs font-semibold ${task.status === "done" ? "line-through text-slate-500" : "text-slate-200"}`}>
-                            {task.title}
-                          </div>
-                          {task.milestone && <div className="text-[10px] text-indigo-400">{task.milestone}</div>}
-                        </div>
-                      </div>
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                        task.priority === "high" ? "bg-rose-950 text-rose-400" : "bg-amber-950 text-amber-400"
-                      }`}>
-                        {task.priority.toUpperCase()}
+                      <Icons.Plus size={18} />
+                    </button>
+                  </form>
+                  {project.tasks.map((t) => (
+                    <div className="task" key={t.id}>
+                      <span className={t.status === "done" ? "strike" : ""}>
+                        {t.title}
                       </span>
+                      <select
+                        aria-label={`Status for ${t.title}`}
+                        value={t.status}
+                        onChange={(e) =>
+                          setProject((p) => ({
+                            ...p,
+                            tasks: p.tasks.map((x) =>
+                              x.id === t.id
+                                ? {
+                                    ...x,
+                                    status: e.target.value as typeof t.status,
+                                  }
+                                : x,
+                            ),
+                          }))
+                        }
+                      >
+                        <option value="todo">To do</option>
+                        <option value="doing">In progress</option>
+                        <option value="done">Done</option>
+                      </select>
+                      <button
+                        className="icon-button"
+                        aria-label={`Delete ${t.title}`}
+                        onClick={() =>
+                          setProject((p) => ({
+                            ...p,
+                            tasks: p.tasks.filter((x) => x.id !== t.id),
+                          }))
+                        }
+                      >
+                        <Icons.X size={14} />
+                      </button>
                     </div>
                   ))}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Module 4: Oral Viva Simulator */}
-          {currentModule === "viva" && (
-            <div className="max-w-3xl mx-auto space-y-6">
-              <div className="p-5 rounded-xl bg-slate-900 border border-slate-800">
-                <h2 className="text-base font-bold text-amber-400 mb-1">🎓 Oral Viva Defense Simulator</h2>
-                <p className="text-xs text-slate-400">
-                  Simulate rigorous questions from external university examiners. Powered by Groq LPUs for real-time rubric scoring.
-                </p>
-              </div>
-
-              {vivaQuestions.map((q, idx) => (
-                <div key={idx} className="p-5 rounded-xl bg-slate-900 border border-slate-800 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-950 text-amber-400">
-                      EXAMINER QUESTION #{idx + 1}
-                    </span>
-                    {q.score !== undefined && (
-                      <span className="text-xs font-bold text-emerald-400 px-2 py-0.5 rounded bg-emerald-950">
-                        Score: {q.score}/10
-                      </span>
-                    )}
-                  </div>
-
-                  <p className="text-xs font-bold text-slate-200 leading-relaxed">{q.question}</p>
-
-                  <textarea
-                    rows={2}
-                    value={studentVivaAnswers[idx] || ""}
-                    onChange={(e) => setStudentVivaAnswers({ ...studentVivaAnswers, [idx]: e.target.value })}
-                    placeholder="Type or dictate your defense answer here..."
-                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
-                  />
-
-                  <div className="flex gap-2">
-                    <button
-                      onClick={() => handleSubmitVivaAnswer(idx)}
-                      disabled={isAnalyzing}
-                      className="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-bold text-white transition-all disabled:opacity-50"
-                    >
-                      {isAnalyzing ? "Examiner Evaluating..." : "Submit Defense Answer"}
-                    </button>
-                  </div>
-
-                  {q.feedback && (
-                    <div className="p-3 rounded-lg bg-slate-950 border border-slate-800 text-xs text-slate-300 leading-relaxed">
-                      <div className="text-[10px] font-bold text-cyan-400 uppercase mb-1">Examiner Rubric Critique:</div>
-                      {q.feedback}
+                  {!project.tasks.length && (
+                    <div className="empty-small">
+                      A clear next step is a great start.
                     </div>
                   )}
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* Module 5: Coding Assistant */}
-          {currentModule === "coding" && (
-            <div className="max-w-4xl mx-auto space-y-6">
-              <div className="p-5 rounded-xl bg-slate-900 border border-slate-800">
-                <h2 className="text-base font-bold text-white mb-1">Algorithmic Debugger & Big-O Auditor</h2>
-                <p className="text-xs text-slate-400 mb-4">
-                  Derive exact worst-case and average-case bounds or scan for concurrency race conditions using Groq.
-                </p>
-
-                <textarea
-                  rows={6}
-                  value={codeSnippet}
-                  onChange={(e) => setCodeSnippet(e.target.value)}
-                  className="w-full p-3 rounded-lg bg-slate-950 border border-slate-700 font-mono text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
-                />
-
-                <div className="flex gap-2 mt-3">
+                </section>
+              </div>
+              <section className="panel files-panel">
+                <div className="panel-title">
+                  <Icons.Files size={19} />
+                  <h2>Files & documents</h2>
                   <button
-                    onClick={() => handleAuditCode("complexity")}
-                    disabled={isAnalyzing}
-                    className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-bold text-white transition-all disabled:opacity-50"
+                    className="button small"
+                    onClick={() => {
+                      const f = {
+                        id: uid(),
+                        name: "untitled.md",
+                        content: "",
+                        createdAt: Date.now(),
+                      };
+                      addArtifact(f);
+                      setEditing(f.id);
+                    }}
                   >
-                    ⏱️ Big-O Complexity
+                    <Icons.Plus size={14} /> New file
                   </button>
                   <button
-                    onClick={() => handleAuditCode("bugs")}
-                    disabled={isAnalyzing}
-                    className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 transition-all disabled:opacity-50"
+                    className="button small"
+                    onClick={() => fileInput.current?.click()}
                   >
-                    🐞 Vulnerability Scan
-                  </button>
-                  <button
-                    onClick={() => handleAuditCode("refactor")}
-                    disabled={isAnalyzing}
-                    className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 transition-all disabled:opacity-50"
-                  >
-                    🛠️ Refactor Code
+                    <Icons.Upload size={14} /> Upload document
                   </button>
                 </div>
-
-                {codeAuditResult && (
-                  <div className="mt-4 p-4 rounded-lg bg-slate-950 border border-slate-800 text-xs text-slate-200 whitespace-pre-wrap font-mono leading-relaxed">
-                    {codeAuditResult}
+                <div className="file-grid">
+                  {project.files.map((f) => (
+                    <button
+                      className="file-card"
+                      key={f.id}
+                      onClick={() => setEditing(f.id)}
+                    >
+                      <Icons.FileText size={24} />
+                      <strong>{f.name}</strong>
+                      <span>
+                        {f.content.length.toLocaleString()} characters
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                {!project.files.length && (
+                  <div className="empty-small">
+                    Upload source files or save an agent artifact. The agent can
+                    read them on your next run.
                   </div>
                 )}
-              </div>
+              </section>
             </div>
-          )}
-
-          {/* Module 6: AI General Chat */}
-          {currentModule === "chat" && (
-            <div className="max-w-3xl mx-auto h-full flex flex-col space-y-4">
-              <div className="flex-1 overflow-y-auto space-y-3 pr-2">
-                {chatMessages.map((msg) => (
-                  <div
-                    key={msg.id}
-                    className={`flex flex-col ${msg.role === "user" ? "items-end" : "items-start"}`}
-                  >
-                    <div
-                      className={`max-w-[85%] p-3.5 rounded-xl text-xs leading-relaxed whitespace-pre-wrap ${
-                        msg.role === "user"
-                          ? "bg-indigo-600 text-white rounded-br-none"
-                          : "bg-slate-900 border border-slate-800 text-slate-200 rounded-bl-none shadow-sm"
-                      }`}
-                    >
-                      {msg.content}
+          ) : (
+            <div className="studio-layout">
+              <div className="studio-main">
+                {!activeRun ? (
+                  <div className="welcome page-wrap">
+                    <div className="eyebrow">
+                      <span className="mini-spark">✳</span>{" "}
+                      {module === "agent"
+                        ? "A LITTLE CURIOSITY. A LOT OF POSSIBILITY."
+                        : current.subtitle.toUpperCase()}
                     </div>
-                    {msg.tags && (
-                      <div className="flex gap-1 mt-1">
-                        {msg.tags.map((t, idx) => (
-                          <span key={idx} className="text-[9px] text-cyan-400 bg-slate-950 px-1.5 py-0.5 rounded border border-slate-800">
-                            {t}
+                    <h1>
+                      {module === "agent" ? (
+                        <>
+                          Big ideas.
+                          <br />
+                          <span>Thoughtful execution.</span>
+                        </>
+                      ) : (
+                        current.name
+                      )}
+                      <span className="heading-dot" aria-hidden="true">
+                        ✳
+                      </span>
+                    </h1>
+                    <p className="intro">
+                      {module === "agent"
+                        ? "Meet your engineering partner. Turn an open question into a clear plan, grounded insights, and something you can build on."
+                        : `${current.subtitle}. Bring your question and source material. Pramanix investigates, creates, and helps you move forward.`}
+                    </p>
+                    <div className="capability-row">
+                      <span>
+                        <Icons.Route size={14} /> Plans with intent
+                      </span>
+                      <span>
+                        <Icons.ScanSearch size={14} /> Reads real context
+                      </span>
+                      <span>
+                        <Icons.FileCheck2 size={14} /> Delivers useful artifacts
+                      </span>
+                    </div>
+                    {module === "github" && (
+                      <section className="repo-connect">
+                        <label>
+                          PUBLIC GITHUB REPOSITORY
+                          <div className="inline-form">
+                            <Icons.GitBranch size={18} />
+                            <input
+                              aria-label="GitHub repository"
+                              value={project.repo}
+                              onChange={(e) =>
+                                updateProject({ repo: e.target.value })
+                              }
+                              placeholder="owner/repository"
+                            />
+                            <button
+                              className="button small"
+                              onClick={connectRepo}
+                              disabled={repoLoading}
+                            >
+                              {repoLoading ? "Connecting…" : "Inspect"}
+                            </button>
+                          </div>
+                        </label>
+                        {repoResult && (
+                          <pre className="repo-result" role="status">
+                            {repoResult}
+                          </pre>
+                        )}
+                      </section>
+                    )}
+                    <div className="suggestion-grid">
+                      {(suggestions[module] || []).map((s, i) => (
+                        <button key={s} onClick={() => setGoal(s)}>
+                          <span className={`suggestion-icon tone-${i}`}>
+                            <Icon
+                              name={["Compass", "Layers3", "Lightbulb"][i]}
+                              size={19}
+                            />
                           </span>
+                          <strong>{s}</strong>
+                          <Icons.ArrowUpRight size={16} />
+                        </button>
+                      ))}
+                    </div>
+                    <div className="section-caption">
+                      <span>BUILT FOR YOUR ENTIRE JOURNEY</span>
+                      <span>
+                        Explore the studio <Icons.ArrowDown size={12} />
+                      </span>
+                    </div>
+                    <div className="module-grid">
+                      {MODULES.filter(
+                        (m) => !["agent", "workspace", "chat"].includes(m.id),
+                      ).map((m) => (
+                        <button key={m.id} onClick={() => navigate(m.id)}>
+                          <Icon name={m.icon} size={20} />
+                          <strong>{m.name}</strong>
+                          <span>{m.subtitle}</span>
+                          <Icons.ArrowUpRight size={14} />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="run-page page-wrap">
+                    <div className="run-heading">
+                      <div>
+                        <div className="eyebrow">
+                          {current.name} /{" "}
+                          {new Date(activeRun.createdAt).toLocaleDateString()}
+                        </div>
+                        <h1>{activeRun.goal}</h1>
+                      </div>
+                      <button
+                        className="icon-button"
+                        aria-label="Download run"
+                        onClick={() =>
+                          download(
+                            "pramanix-run.md",
+                            activeRun.messages
+                              .map((m) => `## ${m.role}\n\n${m.content}`)
+                              .join("\n\n"),
+                          )
+                        }
+                      >
+                        <Icons.Download size={18} />
+                      </button>
+                    </div>
+                    <div className="run-status">
+                      <span className={`status-dot ${activeRun.status}`} />
+                      <span>
+                        {
+                          {
+                            running: "Agent is working",
+                            done: "Run completed",
+                            error: "Run needs attention",
+                            cancelled: "Run stopped",
+                          }[activeRun.status]
+                        }
+                      </span>
+                      <span>{activeRun.steps.length} actions</span>
+                    </div>
+                    {activeRun.messages.map((m, i) => (
+                      <article key={i} className={`message ${m.role}`}>
+                        <div className="message-avatar">
+                          {m.role === "assistant" ? (
+                            <Icons.Aperture size={18} />
+                          ) : (
+                            "Y"
+                          )}
+                        </div>
+                        <div>
+                          <div className="message-label">
+                            {m.role === "assistant" ? "Pramanix" : "You"}
+                          </div>
+                          <Markdown>{m.content}</Markdown>
+                        </div>
+                      </article>
+                    ))}
+                    {activeRun.steps.length > 0 && (
+                      <details className="activity" open>
+                        <summary>
+                          <Icons.Workflow size={16} /> Agent activity{" "}
+                          <span>{activeRun.steps.length} steps</span>
+                        </summary>
+                        {activeRun.steps.map((s, i) => (
+                          <div className="activity-step" key={s.id}>
+                            <span className={`step-icon ${s.status}`}>
+                              {s.status === "running" ? (
+                                <Icons.LoaderCircle
+                                  className="spin"
+                                  size={14}
+                                />
+                              ) : s.status === "error" ? (
+                                <Icons.X size={14} />
+                              ) : (
+                                <Icons.Check size={14} />
+                              )}
+                            </span>
+                            <div>
+                              <strong>{s.tool.replace(/_/g, " ")}</strong>
+                              <p>{s.detail || "Working…"}</p>
+                            </div>
+                            <span className="step-number">
+                              {String(i + 1).padStart(2, "0")}
+                            </span>
+                          </div>
                         ))}
+                      </details>
+                    )}
+                    {activeRun.status === "running" && (
+                      <div className="working">
+                        <Icons.LoaderCircle size={16} className="spin" />{" "}
+                        {activeRun.steps.length
+                          ? "Reviewing evidence and deciding the next action…"
+                          : "Building a plan for your goal…"}
                       </div>
                     )}
+                    {activeRun.error && (
+                      <div className="error-box" role="alert">
+                        <Icons.CircleAlert size={19} />
+                        <div>
+                          <strong>
+                            {activeRun.status === "cancelled"
+                              ? "Run stopped"
+                              : "Unable to finish this run"}
+                          </strong>
+                          <p>{activeRun.error}</p>
+                          <button
+                            className="button small"
+                            disabled={busy}
+                            onClick={() => setGoal(activeRun.goal)}
+                          >
+                            Use goal again
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                    {activeRun.artifacts.length > 0 && (
+                      <section className="artifacts">
+                        <h2>
+                          Ready for your review{" "}
+                          <span>{activeRun.artifacts.length} drafts</span>
+                        </h2>
+                        {activeRun.artifacts.map((f) => (
+                          <div className="artifact" key={f.id}>
+                            <div className="artifact-top">
+                              <Icons.FileCode2 size={20} />
+                              <strong>{f.name}</strong>
+                              <button
+                                className="button small"
+                                onClick={() => addArtifact(f)}
+                              >
+                                <Icons.FolderPlus size={14} /> Save to workspace
+                              </button>
+                              <button
+                                className="icon-button"
+                                aria-label={`Download ${f.name}`}
+                                onClick={() => download(f.name, f.content)}
+                              >
+                                <Icons.Download size={16} />
+                              </button>
+                            </div>
+                            <details>
+                              <summary>Preview artifact</summary>
+                              <Markdown>{f.content}</Markdown>
+                            </details>
+                          </div>
+                        ))}
+                      </section>
+                    )}
+                    <div ref={end} />
                   </div>
-                ))}
+                )}
+                <div className="composer-wrap">
+                  <form className="composer" onSubmit={submit}>
+                    <label className="sr-only" htmlFor="goal">
+                      Your goal
+                    </label>
+                    <textarea
+                      id="goal"
+                      value={goal}
+                      maxLength={24000}
+                      onChange={(e) => setGoal(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+                          e.preventDefault();
+                          void submit();
+                        }
+                      }}
+                      placeholder={
+                        activeRun?.status === "done"
+                          ? "Ask a follow-up. Your conversation stays in context…"
+                          : "What would you like to explore or build today?"
+                      }
+                      rows={2}
+                    />
+                    {showContext && (
+                      <label className="context-input">
+                        Additional context
+                        <textarea
+                          aria-label="Additional context"
+                          value={context}
+                          maxLength={22000}
+                          onChange={(e) => setContext(e.target.value)}
+                          rows={4}
+                          placeholder="Paste code, a resume, document text, research sources, or your viva answer…"
+                        />
+                      </label>
+                    )}
+                    <div className="composer-bottom">
+                      <div>
+                        <button
+                          type="button"
+                          className={`icon-button ${showContext ? "selected" : ""}`}
+                          aria-label="Add context"
+                          aria-expanded={showContext}
+                          onClick={() => setShowContext(!showContext)}
+                        >
+                          <Icons.Paperclip size={18} />
+                        </button>
+                        <button
+                          type="button"
+                          className="model-picker"
+                          onClick={() => setShowSettings(true)}
+                        >
+                          <Icons.Sparkles size={13} />
+                          {settings.model.includes("70b")
+                            ? "Llama 3.3 · 70B"
+                            : "Llama 3.1 · 8B"}
+                          <Icons.ChevronDown size={12} />
+                        </button>
+                        {project.files.length > 0 && (
+                          <span className="context-count">
+                            {project.files.length} files in context
+                          </span>
+                        )}
+                      </div>
+                      {busy ? (
+                        <button
+                          type="button"
+                          className="button stop"
+                          onClick={() => abort.current?.abort()}
+                        >
+                          <Icons.Square size={13} /> Stop run
+                        </button>
+                      ) : (
+                        <button
+                          className="send-button"
+                          disabled={!goal.trim()}
+                          aria-label="Run agent"
+                        >
+                          <span>Run agent</span>
+                          <Icons.ArrowUp size={17} />
+                        </button>
+                      )}
+                    </div>
+                  </form>
+                  <div className="composer-footnote">
+                    <Icons.ShieldCheck size={12} /> You stay in control.
+                    Artifacts are drafts; code is never executed.
+                    <span>⌘ / Ctrl + Enter to run</span>
+                  </div>
+                </div>
               </div>
-
-              {/* Chat Input */}
-              <div className="flex gap-2 pt-2 border-t border-slate-800">
-                <input
-                  type="text"
-                  value={chatInput}
-                  onChange={(e) => setChatInput(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && handleSendChat()}
-                  placeholder="Ask Pramanix mentor (e.g., 'How to explain Raft consensus in oral defense?')..."
-                  className="flex-1 px-4 py-2.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
-                />
+              <aside className="context-panel">
+                <div className="context-title">
+                  <Icons.PanelRight size={16} /> Project context
+                </div>
+                <div className="project-icon">
+                  <Icons.Box size={25} />
+                </div>
+                <h3>{project.name}</h3>
+                <p>
+                  {project.description ||
+                    "Give your agent a little context. Better inputs lead to more useful work."}
+                </p>
                 <button
-                  onClick={handleSendChat}
-                  disabled={isAnalyzing || !chatInput.trim()}
-                  className="px-5 py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-bold text-white transition-all disabled:opacity-50"
+                  className="text-button"
+                  onClick={() => navigate("workspace")}
                 >
-                  {isAnalyzing ? "..." : "Send"}
+                  Edit project <Icons.ArrowUpRight size={14} />
                 </button>
-              </div>
+                <div className="context-divider" />
+                <div className="context-label">CONNECTED REPOSITORY</div>
+                <div className="repo-pill">
+                  <Icons.GitBranch size={14} />
+                  <span>{project.repo || "No repository selected"}</span>
+                </div>
+                <div className="context-label">
+                  WORKSPACE FILES <span>{project.files.length}</span>
+                </div>
+                {project.files.slice(0, 5).map((f) => (
+                  <button
+                    className="context-file"
+                    key={f.id}
+                    onClick={() => setEditing(f.id)}
+                  >
+                    <Icons.FileText size={15} />
+                    {f.name}
+                  </button>
+                ))}
+                <button
+                  className="upload-context"
+                  onClick={() => fileInput.current?.click()}
+                >
+                  <Icons.Plus size={15} /> Add source material
+                </button>
+                <div className="agent-note">
+                  <Icons.Lightbulb size={18} />
+                  <strong>Give your ideas a head start.</strong>
+                  <p>
+                    Add project notes or a source file. Your agent reads the
+                    relevant context as it works.
+                  </p>
+                </div>
+                <div className="local-note">
+                  <Icons.LockKeyhole size={13} /> Workspace saved on this device
+                </div>
+              </aside>
             </div>
           )}
         </main>
       </div>
-
-      {/* Groq Settings Modal */}
-      {showGroqModal && (
-        <div className="fixed inset-0 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl space-y-4">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-lg bg-emerald-950 text-emerald-400 border border-emerald-800 flex items-center justify-center text-lg">
-                ⚡
-              </div>
-              <div>
-                <h3 className="text-sm font-bold text-white">Groq AI LPU Configuration</h3>
-                <p className="text-xs text-cyan-400">Ultra-low latency inference (~180ms)</p>
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">Groq API Key (gsk_...)</label>
-              <input
-                type="password"
-                value={tempKey}
-                onChange={(e) => {
-                  setTempKey(e.target.value);
-                  setTestResult(null);
-                }}
-                placeholder="gsk_..."
-                className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-200 focus:outline-none focus:border-emerald-500 font-mono"
-              />
-              <span className="text-[10px] text-slate-500 mt-1 block">
-                Get your free API key at <a href="https://console.groq.com" target="_blank" rel="noreferrer" className="text-cyan-400 hover:underline">console.groq.com</a>
+      <input
+        ref={fileInput}
+        type="file"
+        className="sr-only"
+        aria-label="Upload workspace text file"
+        accept=".pdf,.txt,.md,.csv,.json,.py,.ts,.tsx,.js,.kt,.java,.html,.css,.xml,.toml,.yaml,.yml"
+        onChange={(e) => void upload(e.target.files?.[0])}
+      />
+      {notice && (
+        <div className="toast" role="status">
+          <Icons.Info size={17} />
+          {notice}
+          <button
+            className="icon-button"
+            aria-label="Dismiss notification"
+            onClick={() => setNotice("")}
+          >
+            <Icons.X size={15} />
+          </button>
+        </div>
+      )}
+      {showSettings && (
+        <div
+          className="modal-backdrop"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowSettings(false);
+          }}
+        >
+          <section
+            className="modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="settings-title"
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setShowSettings(false);
+            }}
+          >
+            <div className="modal-heading">
+              <span className="modal-icon">
+                <Icons.SlidersHorizontal />
               </span>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">Target Model</label>
-              <select
-                value={groqModel}
-                onChange={(e) => setGroqModel(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-200 focus:outline-none focus:border-emerald-500"
+              <button
+                className="icon-button"
+                aria-label="Close settings"
+                onClick={() => setShowSettings(false)}
               >
-                <option value="llama-3.3-70b-versatile">Llama 3.3 70B Versatile (Recommended)</option>
-                <option value="llama-3.1-8b-instant">Llama 3.1 8B Instant (Ultra-Fast ~120ms)</option>
-                <option value="mixtral-8x7b-32768">Mixtral 8x7B (32k Context)</option>
-              </select>
+                <Icons.X />
+              </button>
             </div>
-
-            {/* Test Connection Button */}
+            <h2 id="settings-title">A little setup. A lot of potential.</h2>
+            <p>
+              Connect Groq to power your engineering agent. A server key can
+              also be configured by your deployment administrator.
+            </p>
+            <label>
+              Groq API key
+              <input
+                autoFocus
+                type="password"
+                autoComplete="off"
+                value={draftSettings.key}
+                onChange={(e) => {
+                  setDraftSettings((s) => ({ ...s, key: e.target.value }));
+                  setConnection("");
+                }}
+                placeholder="gsk_…"
+              />
+            </label>
+            <label className="checkbox-label">
+              <input
+                type="checkbox"
+                checked={draftSettings.remember}
+                onChange={(e) =>
+                  setDraftSettings((s) => ({
+                    ...s,
+                    remember: e.target.checked,
+                  }))
+                }
+              />{" "}
+              Remember key on this device
+            </label>
+            <p className="tiny muted">
+              Keys stay in memory by default. Remembered keys are stored in this
+              browser and accessible to anyone using this browser profile.
+              Requests with your key go directly to Groq.
+            </p>
+            <label>
+              Model
+              <select
+                value={draftSettings.model}
+                onChange={(e) =>
+                  setDraftSettings((s) => ({ ...s, model: e.target.value }))
+                }
+              >
+                <option value="llama-3.3-70b-versatile">
+                  Llama 3.3 70B · thoughtful, detailed
+                </option>
+                <option value="llama-3.1-8b-instant">
+                  Llama 3.1 8B · faster responses
+                </option>
+              </select>
+            </label>
             <button
-              onClick={handleTestGroqKey}
-              disabled={isTesting}
-              className="w-full py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 border border-slate-700 transition-all"
+              className="button full"
+              disabled={testing}
+              onClick={async () => {
+                setTesting(true);
+                setConnection("");
+                try {
+                  await complete(
+                    [{ role: "user", content: "Reply with OK." }],
+                    draftSettings,
+                  );
+                  setConnection(
+                    "Connection verified with a real model response.",
+                  );
+                } catch (e) {
+                  setConnection(
+                    e instanceof Error ? e.message : "Connection failed.",
+                  );
+                } finally {
+                  setTesting(false);
+                }
+              }}
             >
-              {isTesting ? "Testing Latency..." : "Test Groq Connection"}
+              {testing ? (
+                <Icons.LoaderCircle size={16} className="spin" />
+              ) : (
+                <Icons.Zap size={16} />
+              )}{" "}
+              Test connection
             </button>
-
-            {testResult && (
-              <div className={`p-2.5 rounded-lg text-xs ${
-                testResult.startsWith("✅") ? "bg-emerald-950 text-emerald-300 border border-emerald-800" : "bg-rose-950 text-rose-300 border border-rose-800"
-              }`}>
-                {testResult}
+            {connection && (
+              <div className="connection-result" role="status">
+                {connection}
               </div>
             )}
-
-            <div className="flex gap-2 pt-2 border-t border-slate-800">
-              <button
-                onClick={() => setShowGroqModal(false)}
-                className="flex-1 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300"
+            <div className="modal-footer">
+              <a
+                href="https://console.groq.com/keys"
+                target="_blank"
+                rel="noreferrer"
               >
-                Cancel
-              </button>
+                Get a Groq key <Icons.ExternalLink size={13} />
+              </a>
               <button
-                onClick={handleSaveGroqSettings}
-                className="flex-1 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white transition-all shadow-md shadow-emerald-600/30"
+                className="button primary"
+                onClick={() => {
+                  const ok =
+                    save(
+                      "pramanix.key.v2",
+                      draftSettings.remember ? draftSettings.key.trim() : "",
+                    ) && save("pramanix.model.v2", draftSettings.model);
+                  setSettings({
+                    ...draftSettings,
+                    key: draftSettings.key.trim(),
+                  });
+                  setShowSettings(false);
+                  setNotice(
+                    ok
+                      ? "Settings saved. Use Test connection to verify provider access."
+                      : "Settings active in memory; browser storage is unavailable.",
+                  );
+                }}
               >
-                Save & Activate
+                Save settings <Icons.ArrowRight size={15} />
               </button>
             </div>
-          </div>
+          </section>
+        </div>
+      )}
+      {editor && (
+        <div className="modal-backdrop">
+          <section
+            className="modal editor-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="File editor"
+          >
+            <div className="modal-heading">
+              <Icons.FileText />
+              <input
+                aria-label="File name"
+                value={editor.name}
+                maxLength={100}
+                onChange={(e) =>
+                  setProject((p) => ({
+                    ...p,
+                    files: p.files.map((f) =>
+                      f.id === editor.id ? { ...f, name: e.target.value } : f,
+                    ),
+                  }))
+                }
+              />
+              <button
+                className="icon-button"
+                aria-label="Close file editor"
+                onClick={() => setEditing(null)}
+              >
+                <Icons.X />
+              </button>
+            </div>
+            <textarea
+              className="code-editor"
+              aria-label="File content"
+              value={editor.content}
+              maxLength={150000}
+              onChange={(e) =>
+                setProject((p) => ({
+                  ...p,
+                  files: p.files.map((f) =>
+                    f.id === editor.id ? { ...f, content: e.target.value } : f,
+                  ),
+                }))
+              }
+            />
+            <div className="modal-footer">
+              <button
+                className="button danger"
+                onClick={() => {
+                  setProject((p) => ({
+                    ...p,
+                    files: p.files.filter((f) => f.id !== editor.id),
+                  }));
+                  setEditing(null);
+                }}
+              >
+                Delete file
+              </button>
+              <span className="muted tiny">Changes saved locally</span>
+              <button
+                className="button primary"
+                onClick={() => download(editor.name, editor.content)}
+              >
+                Download <Icons.Download size={15} />
+              </button>
+            </div>
+          </section>
         </div>
       )}
     </div>

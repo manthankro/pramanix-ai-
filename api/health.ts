@@ -1,6 +1,6 @@
-import type { VercelRequest, VercelResponse } from "@vercel/node";
+import type { ApiRequest, ApiResponse } from "../shared/http";
 
-export default function handler(_req: VercelRequest, res: VercelResponse) {
+export default function handler(_req: ApiRequest, res: ApiResponse) {
   return res.status(200).json({
     status: "ok",
     app: "Pramanix Engine",

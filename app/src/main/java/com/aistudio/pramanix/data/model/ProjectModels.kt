@@ -3,6 +3,7 @@ package com.aistudio.pramanix.data.model
 import kotlinx.serialization.Serializable
 
 enum class ModuleId(val displayName: String, val category: String) {
+    AGENT("Agent Studio", "Plan & Deliver"),
     GITHUB("GitHub Mentor", "Repo Intelligence"),
     BUILDER("Project Builder", "Architecture & SRS"),
     WORKSPACE("Project Workspace", "Roadmap & Code"),

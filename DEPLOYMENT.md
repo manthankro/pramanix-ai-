@@ -2,7 +2,7 @@
 
 ## Local development
 
-Use Node 24, `npm ci`, then run `npm run server` and `npm run dev` in separate terminals. The frontend uses port 3000 and the backend uses port 3001. Enter a key in Settings or configure `GROQ_API_KEY` securely on the server. Optional `GROQ_MODEL` defaults to `llama-3.3-70b-versatile`.
+Use Node 24, `npm ci`, then run `npm run server` and `npm run dev` in separate terminals. The frontend uses port 3000 and the backend uses port 3001. Enter a personal key in Settings, or configure both `GROQ_API_KEY` and `PRAMANIX_SERVER_ACCESS_TOKEN` securely on the server and enter the deployment token in Settings. Optional `GROQ_MODEL` defaults to `llama-3.3-70b-versatile`.
 
 In managed environments with an outbound proxy, Node 24 supports `NODE_USE_ENV_PROXY=1 npm run server`. Preserve proxy settings and platform CA trust. This initialization applies before Node starts. Do not disable certificate verification.
 
@@ -32,3 +32,11 @@ No deployment is performed by a successful build or Git push. The app stores wor
 `./gradlew :app:assembleDebug :app:testDebugUnitTest` creates a debug APK. GitHub Actions uploads it as a workflow artifact after successful validation. Install on a physical device or emulator for interaction, lifecycle, document-picker, network, and Keystore tests.
 
 Release builds need your own signing key and a separate release-validation process. Never publish a debug-signed APK as a production release.
+
+## Shared inference access gate
+
+Configure `GROQ_API_KEY` plus a separate random `PRAMANIX_SERVER_ACCESS_TOKEN` of 32–256 characters in server/hosting secrets. Users enter the deployment token in browser Settings; it is held only in memory and must be entered again after reload. All Express, Vercel and Netlify chat adapters enforce the same gate before using the server provider key. API clients send `X-Pramanix-Access-Token`. Missing/bad caller token returns 401, missing/invalid server token configuration returns 503; no provider request is made. Personal-key requests do not consume the server key and do not need this token.
+
+This intentionally changes existing shared-key setup: `GROQ_API_KEY` alone no longer grants anonymous inference. Shared tokens are not user accounts; keep HTTPS, hosting authentication, distributed limits, usage monitoring and rotation procedures. Native Android calls Groq directly with its personal provider key.
+
+The Vite development server binds to `127.0.0.1` by default. Opt into another bind address explicitly only when needed.

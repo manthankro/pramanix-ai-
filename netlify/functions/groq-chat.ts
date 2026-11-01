@@ -35,6 +35,9 @@ export const handler: Handler = async (event) => {
         await chat(
           body,
           event.headers.authorization || event.headers.Authorization,
+          fetch,
+          event.headers["x-pramanix-access-token"] ||
+            event.headers["X-Pramanix-Access-Token"],
         ),
       ),
     };

@@ -1129,6 +1129,27 @@ export default function App() {
               Requests with your key go directly to Groq.
             </p>
             <label>
+              Deployment access token
+              <input
+                type="password"
+                autoComplete="off"
+                maxLength={256}
+                value={draftSettings.accessToken || ""}
+                onChange={(e) => {
+                  setDraftSettings((s) => ({
+                    ...s,
+                    accessToken: e.target.value,
+                  }));
+                  setConnection("");
+                }}
+                placeholder="Only when using an administrator's shared AI key"
+              />
+            </label>
+            <p className="tiny muted">
+              Kept in memory only; re-enter after reload. Sent only to this
+              deployment when no personal Groq key is supplied.
+            </p>
+            <label>
               Model
               <select
                 value={draftSettings.model}

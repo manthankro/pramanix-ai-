@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 export class ChatError extends Error {
   constructor(
     public status: number,
@@ -55,6 +56,7 @@ export async function chat(
   body: unknown,
   authorization?: string,
   providerFetch: typeof fetch = fetch,
+  accessToken?: string,
 ) {
   const { messages, model } = parseChat(body);
   const userKey = authorization?.startsWith("Bearer ")
@@ -66,6 +68,24 @@ export async function chat(
       503,
       "AI is not connected. Add a Groq key in Settings or configure GROQ_API_KEY on the server.",
     );
+  if (!userKey) {
+    const expected = process.env.PRAMANIX_SERVER_ACCESS_TOKEN || "";
+    if (expected.length < 32 || expected.length > 256)
+      throw new ChatError(
+        503,
+        "Shared AI access is not configured. Ask the administrator to configure PRAMANIX_SERVER_ACCESS_TOKEN or use your own Groq key.",
+      );
+    const actualBytes = Buffer.from(accessToken || "");
+    const expectedBytes = Buffer.from(expected);
+    if (
+      actualBytes.length !== expectedBytes.length ||
+      !timingSafeEqual(actualBytes, expectedBytes)
+    )
+      throw new ChatError(
+        401,
+        "Enter the deployment access token in Settings to use shared AI.",
+      );
+  }
   let response: Response;
   try {
     response = await providerFetch(

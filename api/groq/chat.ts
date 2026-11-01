@@ -13,12 +13,21 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     return res.status(400).json({ error: "Invalid JSON request." });
   }
   try {
-    return res.status(200).json(await chat(body, req.headers.authorization));
-  } catch (e) {
     return res
-      .status(e instanceof ChatError ? e.status : 500)
-      .json({
-        error: e instanceof ChatError ? e.message : "Unexpected server error.",
-      });
+      .status(200)
+      .json(
+        await chat(
+          body,
+          req.headers.authorization,
+          fetch,
+          typeof req.headers["x-pramanix-access-token"] === "string"
+            ? req.headers["x-pramanix-access-token"]
+            : undefined,
+        ),
+      );
+  } catch (e) {
+    return res.status(e instanceof ChatError ? e.status : 500).json({
+      error: e instanceof ChatError ? e.message : "Unexpected server error.",
+    });
   }
 }

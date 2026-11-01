@@ -1,6 +1,6 @@
 {
   "name": "Pramanix - AI Engineering Mentor & Project Workspace",
-  "description": "Comprehensive engineering mentor, GitHub repo analyzer, student project builder, viva simulator, and technical study workspace.",
+  "description": "Project-aware engineering workspace with bounded Groq-powered agents, public GitHub reading, publication metadata lookup and reviewed draft artifacts.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": []
 }

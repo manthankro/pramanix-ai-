@@ -1,3 +1,4 @@
+import { readJsonBounded } from "./network";
 import { complete, type Settings } from "./provider";
 import {
   MODULES,
@@ -58,7 +59,22 @@ export async function githubRead(
         ? "GitHub rate limit or access restriction. Try later or upload the relevant files."
         : `GitHub returned HTTP ${res.status}. Check the public repository and file path.`,
     );
-  const data = await res.json();
+  const payload = await readJsonBounded(res);
+  if (!payload || typeof payload !== "object")
+    throw new Error("Invalid GitHub metadata response.");
+  const data = payload as {
+    full_name?: string;
+    description?: string;
+    language?: string;
+    stargazers_count?: number;
+    forks_count?: number;
+    open_issues_count?: number;
+    default_branch?: string;
+    html_url?: string;
+    size?: number;
+    encoding?: string;
+    content?: string;
+  };
   if (path === "__overview__")
     return JSON.stringify({
       name: data.full_name,
@@ -76,7 +92,7 @@ export async function githubRead(
         .slice(0, 100)
         .map((f) => ({ path: f.path, type: f.type, size: f.size })),
     );
-  if (data.size > 150000)
+  if (typeof data.size !== "number" || data.size > 150000)
     throw new Error(
       "This file is too large. Upload a smaller excerpt instead.",
     );
@@ -108,7 +124,10 @@ export async function researchSearch(
     throw new Error(
       `Crossref returned HTTP ${response.status}. Use uploaded sources or retry later.`,
     );
-  const data = await response.json();
+  const payload = await readJsonBounded(response);
+  if (!payload || typeof payload !== "object")
+    throw new Error("Invalid publication metadata response.");
+  const data = payload as { message?: { items?: Record<string, any>[] } };
   return JSON.stringify(
     (data.message?.items || []).map((item: Record<string, any>) => ({
       title: item.title?.[0],

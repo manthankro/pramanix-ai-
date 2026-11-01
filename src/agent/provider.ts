@@ -3,6 +3,7 @@ export interface Settings {
   key: string;
   model: string;
   remember: boolean;
+  accessToken?: string;
 }
 export async function complete(
   messages: Message[],
@@ -22,6 +23,9 @@ export async function complete(
       headers: {
         "Content-Type": "application/json",
         ...(direct ? { Authorization: `Bearer ${settings.key.trim()}` } : {}),
+        ...(!direct && settings.accessToken
+          ? { "X-Pramanix-Access-Token": settings.accessToken }
+          : {}),
       },
       body: JSON.stringify(
         direct

@@ -28,3 +28,7 @@ Agent tests use deterministic provider responses to verify actual orchestration 
 - **CI:** a workflow is included for web checks, desktop/phone browser tests, Android tests/build, and debug APK upload. A local pass does not establish a remote workflow pass.
 
 The build emits a nonfatal SDK XML-version warning and packages one Compose native library without stripping it. Neither prevented APK generation or tests. The generated debug APK is for development, not a production-signed release.
+
+## Reliability pass — 1 November 2026
+
+TypeScript, 14 Node unit tests, production build and all 10 desktop/phone browser journeys pass. New coverage checks the shared server-key access gate, deployment-token privacy and bounded external metadata reads. See docs/RELIABILITY_PASS.md. Provider replies remain scripted; no live inference or hosted readiness is asserted. Native source is unchanged; the GitHub workflow rechecks Android tests/build.

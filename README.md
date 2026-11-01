@@ -284,6 +284,7 @@ The active application reads these values:
 | Variable       | Purpose                     | Default / behavior                                                                                      |
 | -------------- | --------------------------- | ------------------------------------------------------------------------------------------------------- |
 | `GROQ_API_KEY` | Server-side Groq credential | Optional for workspace use; required for server-key inference. A request's bearer key takes precedence. |
+| `PRAMANIX_SERVER_ACCESS_TOKEN` | Shared server-key access | Required separate random 32–256 character token for server-key inference; enter in browser Settings; memory only. |
 | `GROQ_MODEL`   | Backend model fallback      | `llama-3.3-70b-versatile`; an explicit request model takes precedence.                                  |
 | `PORT`         | Express listening port      | `3001`; Vite's API proxy targets this port by default.                                                  |
 | `DISABLE_HMR`  | Vite development behavior   | Set to `true` to disable HMR and file watching.                                                         |
@@ -293,18 +294,12 @@ A minimal local configuration is:
 ```dotenv
 # Fill the value locally; never commit an actual credential.
 GROQ_API_KEY=
+PRAMANIX_SERVER_ACCESS_TOKEN=
 GROQ_MODEL=llama-3.3-70b-versatile
 PORT=3001
 ```
 
-<details>
-<summary><strong>Important: legacy fields in .env.example</strong></summary>
-
-The template also contains `ANTHROPIC_API_KEY`, `CLAUDE_MODEL`, `GEMINI_MODEL`, `GITHUB_TOKEN`, `OPENAI_API_KEY`, `OPENAI_MODEL`, `XAI_API_KEY`, `XAI_MODEL`, `DEFAULT_REPO`, and `RATE_LIMIT_PER_MIN`. These are **not read by the current application runtime**. Their presence does not enable those providers, authenticated private GitHub access, or configurable rate limits.
-
-In particular, the Express limiter is currently fixed at **30 requests per minute per IP per process**. One agent run may issue multiple inference requests. Do not use the legacy `RATE_LIMIT_PER_MIN=60` entry as deployment guidance. The legacy Gemini capability label in `metadata.json` is also not evidence of a Gemini integration.
-
-</details>
+Only Groq is integrated for inference. The template contains only implemented settings; legacy provider and GitHub-token fields have been removed. Public GitHub reads remain unauthenticated. Express's limiter is fixed at **30 inference requests per minute per IP per process**; one agent run can issue multiple requests. Configure deployment-level authentication, quotas and rate limits before sharing a server key publicly.
 
 For a managed outbound proxy, Node 24 supports `NODE_USE_ENV_PROXY=1` **before the server process starts**. Preserve the provided proxy and CA trust; never disable TLS verification. Android uses its own in-app model/key settings rather than this `.env` file.
 
@@ -353,11 +348,12 @@ The web app exposes a small API bridge. Its handlers share the implementation in
 | `GET`  | `/api/health`    | Reports service status, whether a server key exists, and the configured model. It does not test credentials. |
 | `POST` | `/api/groq/chat` | Validates conversation input, forwards it to Groq, and returns a reply.                                      |
 
-With the server key configured, a representative request is:
+With the server key and separate access token configured, replace the access-token placeholder locally in this representative request:
 
 ```bash
 curl http://localhost:3001/api/groq/chat \
   -H 'Content-Type: application/json' \
+  -H 'X-Pramanix-Access-Token: <deployment-access-token>' \
   -d '{
     "model": "llama-3.3-70b-versatile",
     "messages": [
@@ -383,6 +379,7 @@ Response shape—the reply below is a placeholder, not a captured model response
 - The legacy `{ "systemPrompt": "...", "userPrompt": "...", "model": "..." }` shape is also accepted.
 - An optional `Authorization: Bearer <user-key>` header overrides the configured server key. Store credentials securely; do not include them in public examples or issues.
 - Express and the Netlify handler enforce a 256 KB request-body limit. Hosting platforms may impose additional limits.
+- `401`: shared deployment access token missing/incorrect. `503`: shared access token not configured (32–256 characters).
 - `400`: malformed input or unsupported model. `413`: body too large where enforced. `429`: local or provider rate limit. `502`: upstream failure, rejected credential, or empty provider output. `503`: no configured key. Unexpected handler errors return `500`.
 - Serverless handlers return `405` for unsupported methods.
 
@@ -428,7 +425,7 @@ Relevant project context, selected source content, and recent conversation are s
 
 The tools have an explicit allowlist and bounded arguments. Source material is treated as untrusted reference data in the agent instructions; this is not a guarantee that a model cannot be misled. Review generated files, code, citations, and evaluations before using them.
 
-For a deployment with a shared server key, configure **hosting access controls, quotas, and distributed rate limiting**. Express's in-memory limit does not protect a horizontally scaled or serverless deployment. Multi-user authentication, a cloud project database, and cross-device sync are not implemented.
+For a deployment with a shared server key, configure **hosting access controls, quotas, and distributed rate limiting**. Express's in-memory limit does not protect a horizontally scaled or serverless deployment. A shared deployment token gate is implemented; individual accounts, per-user identity/quotas, a cloud project database and cross-device sync are not implemented.
 
 ## Testing
 
@@ -525,3 +522,9 @@ Intelligence. Innovation. Beyond Limits.
 [Back to top](#pramanix-ai)
 
 </div>
+
+## Reliability and shared-key update
+
+Shared server-key inference now requires `PRAMANIX_SERVER_ACCESS_TOKEN` and an exact `X-Pramanix-Access-Token` request header. Configure a separate random 32–256 character secret through hosting settings and distribute it privately. Browser Settings keeps it in memory only; it is never forwarded to Groq. Requests with a personal Groq key remain independent of that shared credential. This is a shared-secret access gate, not individual accounts, MFA or distributed quotas. Existing deployments using only `GROQ_API_KEY` must add this setting before shared inference works.
+
+Public GitHub and Crossref response bodies are capped at 256 KiB while reading, including chunked replies with misleading length headers. Vite now defaults to loopback access; use an explicit `--host` override only when LAN access is intended. Local Node entry points use `node --import tsx` to avoid CLI IPC-socket requirements. See [reliability evidence](docs/RELIABILITY_PASS.md).

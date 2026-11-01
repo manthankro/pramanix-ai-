@@ -28,13 +28,18 @@ app.post("/api/groq/chat", async (req, res) => {
     return;
   }
   try {
-    res.json(await chat(req.body, req.headers.authorization));
+    res.json(
+      await chat(
+        req.body,
+        req.headers.authorization,
+        fetch,
+        req.get("X-Pramanix-Access-Token"),
+      ),
+    );
   } catch (e) {
-    res
-      .status(e instanceof ChatError ? e.status : 500)
-      .json({
-        error: e instanceof ChatError ? e.message : "Unexpected server error.",
-      });
+    res.status(e instanceof ChatError ? e.status : 500).json({
+      error: e instanceof ChatError ? e.message : "Unexpected server error.",
+    });
   }
 });
 app.use(
@@ -44,14 +49,12 @@ app.use(
     res: express.Response,
     _next: express.NextFunction,
   ) => {
-    res
-      .status(err.type === "entity.too.large" ? 413 : 400)
-      .json({
-        error:
-          err.type === "entity.too.large"
-            ? "Request body is too large."
-            : "Invalid JSON request.",
-      });
+    res.status(err.type === "entity.too.large" ? 413 : 400).json({
+      error:
+        err.type === "entity.too.large"
+          ? "Request body is too large."
+          : "Invalid JSON request.",
+    });
   },
 );
 if (process.env.VERCEL !== "1")

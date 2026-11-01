@@ -147,6 +147,9 @@ test("provider errors and cancellation are clear; secrets default to memory", as
     .getByLabel("Groq API key", { exact: true })
     .fill("test-memory-only");
   await page
+    .getByLabel("Deployment access token", { exact: true })
+    .fill("synthetic-deployment-token-memory-only");
+  await page
     .getByRole("button", { name: "Save settings", exact: true })
     .click();
   expect(
@@ -177,6 +180,14 @@ test("provider errors and cancellation are clear; secrets default to memory", as
     page.getByText("Run stopped", { exact: true }).first(),
   ).toBeVisible();
   await expect(page.getByText("Should be cancelled")).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(
+    "synthetic-deployment-token-memory-only",
+  );
+  await page.reload();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(
+    page.getByLabel("Deployment access token", { exact: true }),
+  ).toHaveValue("");
 });
 
 test("each specialist routes its goal and context through the agent", async ({

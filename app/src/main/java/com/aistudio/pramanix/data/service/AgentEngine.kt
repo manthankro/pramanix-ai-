@@ -127,7 +127,7 @@ Available files: ${project?.files?.joinToString { it.name }}
         try {
             conn.connectTimeout = 15000; conn.readTimeout = 20000
             require(conn.responseCode == 200) { "Crossref HTTP ${conn.responseCode}. Try later or provide source documents." }
-            val data = conn.inputStream.bufferedReader().use { JSONObject(it.readText()) }.getJSONObject("message").getJSONArray("items")
+            val data = JSONObject(readBoundedMetadata(conn.inputStream)).getJSONObject("message").getJSONArray("items")
             JSONArray().apply { (0 until data.length()).forEach { i -> val item = data.getJSONObject(i); put(JSONObject().apply { listOf("title", "DOI", "URL", "author", "published", "publisher").forEach { put(it, item.opt(it)) } }) } }.toString().take(16000)
         } finally { conn.disconnect() }
     }
@@ -140,11 +140,7 @@ Available files: ${project?.files?.joinToString { it.name }}
             connection.connectTimeout = 15000; connection.readTimeout = 20000
             connection.setRequestProperty("Accept", "application/vnd.github+json")
             require(connection.responseCode == 200) { "GitHub HTTP ${connection.responseCode}. Check repository access or rate limits." }
-            val text = connection.inputStream.bufferedReader().use { reader ->
-                val buffer = CharArray(200000); var used = 0
-                while (used < buffer.size) { val n = reader.read(buffer, used, buffer.size - used); if (n < 0) break; used += n }
-                require(used < buffer.size) { "GitHub response too large. Read a smaller file." }; String(buffer, 0, used)
-            }
+            val text = readBoundedMetadata(connection.inputStream)
             if (path == "__overview__") {
                 val data = JSONObject(text)
                 JSONObject().apply { listOf("full_name", "description", "language", "stargazers_count", "forks_count", "open_issues_count", "default_branch").forEach { put(it, data.opt(it)) } }.toString()
